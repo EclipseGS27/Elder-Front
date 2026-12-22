@@ -1,0 +1,28 @@
+{
+  "name": "elder-front",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "balance": "esbuild tools/balance.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/balance.mjs --log-level=warning && node node_modules/.cache/balance.mjs",
+    "dev": "vite",
+    "test": "vitest run",
+    "typecheck": "tsc",
+    "build": "tsc && vite build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource/alegreya": "^5.3.1",
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/alegreya-sans-sc": "^5.3.1",
+    "@fontsource/im-fell-english-sc": "^5.3.1",
+    "three": "^0.188.0"
+  }
+}

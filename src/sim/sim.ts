@@ -1,0 +1,340 @@
+// The whole game with no screen: 20 steps a second, the same result on every machine from the same orders.
+// Only + - * / and sqrt touch positions, because browsers disagree about sine and friends. No Math.random and no clock in here.
+import { BOOKS, BUILDS, FACTIONS, GOD, OMENS, ROSTER, RULES, SIGNATURE, UNITS, buildCost, doomGates, type BuildKind, type Faction, type UnitType } from './data';
+import type { MapDef } from './map';
+import { Paths } from './path';
+import { TRICKS } from './tricks';
+import { castOmen, tickZones, type Zone } from './omens';
+import { think, type Level, type Mind } from './bot';
+
+export type OrderKind = 'idle' | 'move' | 'amove' | 'attack' | 'hold' | 'chant' | 'claim' | 'build' | 'ritual' | 'cave' | 'dive' | 'dash' | 'haul' | 'ferry';
+export interface Order { k: OrderKind; x?: number; y?: number; id?: number; sx?: number; sy?: number; n?: number }
+export interface Unit {
+  e: 'u'; id: number; t: UnitType; o: number; x: number; y: number; fx: number; fy: number; hp: number; max: number; ord: Order; q: Order[]; tgt: number; cd: number; hit: number; hitId: number;
+  trick: number; stun: number; root: number; slow: number; slowK: number; sleep: number; mad: number; flee: number; flx: number; fly: number; hide: number; guard: number; haste: number; taunt: number; tauntBy: number;
+  grow: number; copy: number; seen: number; vx: number; vy: number; stuck: number; hurt: number; away: number; carry: { t: UnitType; o: number; hp: number }[]; under: number; brood: number;
+}
+export interface Build { e: 'b'; id: number; k: BuildKind; o: number; x: number; y: number; hp: number; max: number; done: number; on: boolean; busy: number; cd: number; seen: number; known: number; walk: { x: number; y: number } | null; prog: number; ritual: number; ritualHad: boolean; next: number; hurt: number; shown: boolean }
+export interface Gate { e: 'g'; id: number; site: number; x: number; y: number; o: number; hp: number; max: number; done: number; capBy: number; cap: number; r: number; hidden: boolean; seen: number; known: number; wet: boolean; count: number }
+export interface Circle { e: 'c'; id: number; o: number; t: UnitType; x: number; y: number; hp: number; max: number; at: number; time: number; by: number; seen: number }
+export type Ent = Unit | Build | Gate | Circle;
+export interface Player {
+  f: Faction; team: number; bot: Mind | null; name: string; power: number; doom: number; signs: number[]; books: string[]; omens: number[]; sup: number; supMax: number; alive: boolean; homeless: number; gods: number; ready: BuildKind | null; prep: { k: BuildKind; at: number } | null;
+  n: { kills: number; lost: number; cult: number; caught: number; lostCult: number; raised: number; spoiled: number; ate: number; gave: number; king: number; preach: number; regions: number; made: number };
+}
+export type Cmd =
+  | { p: number; c: 'order'; u: number[]; o: Order; q?: boolean } | { p: number; c: 'trick'; u: number[]; x: number; y: number; id?: number } | { p: number; c: 'power'; u: number[]; x: number; y: number }
+  | { p: number; c: 'prep'; k: BuildKind } | { p: number; c: 'build'; k: BuildKind; x: number; y: number } | { p: number; c: 'scrap'; id: number } | { p: number; c: 'summon'; t: UnitType; x: number; y: number } | { p: number; c: 'unsummon'; id: number }
+  | { p: number; c: 'omen'; i: number; x: number; y: number } | { p: number; c: 'ritual' } | { p: number; c: 'shelter'; id: number; on: boolean } | { p: number; c: 'walk'; id: number; x: number; y: number };
+export type Ev = { k: string; x?: number; y?: number; id?: number; id2?: number; o?: number; t?: string; n?: number; x2?: number; y2?: number };
+export interface Seat { f: Faction; team: number; bot?: Level; name?: string }
+interface Shot { at: number; from: number; to: number; dmg: number; splash: number; o: number; air: boolean; x: number; y: number }
+export interface Spot { x: number; y: number; r: number; max: number; o: number; keep: boolean; kind: 'gate' | 'spoil' | 'tree' | 'heart' | 'isle'; id: number }
+export const T = RULES.tick, S2 = 2; // S2: metres per cell of the sight and corruption grids
+const d2 = (ax: number, ay: number, bx: number, by: number) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
+export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.sqrt(d2(a.x, a.y, b.x, b.y));
+
+export class Sim {
+  tick = 0; ents = new Map<number, Ent>(); units: Unit[] = []; builds: Build[] = []; gates: Gate[] = []; circles: Circle[] = []; players: Player[] = []; spots: Spot[] = []; zones: Zone[] = []; corpses: { x: number; y: number; t: UnitType; o: number; until: number }[] = [];
+  ev: Ev[] = []; winner = -1; need: number; sides: number; paths: Paths; occ: Int32Array; land: Uint8Array;
+  readonly gw: number; readonly gh: number; stain: Uint8Array; edge: Uint8Array; vis: Uint8Array[]; been: Uint8Array[];
+  private ids = 1; private seed: number; private cmds: Cmd[] = []; private shots: Shot[] = []; private head: Int32Array; private link: Int32Array = new Int32Array(1024); private hw: number; private hh: number;
+  constructor(readonly map: MapDef, seats: Seat[], seed = 1) {
+    this.seed = seed >>> 0; const { w, h } = map; this.land = map.land.slice(); this.occ = new Int32Array(w * h); this.paths = new Paths(w, h, this.land, this.occ);
+    this.gw = Math.ceil(w / S2); this.gh = Math.ceil(h / S2); const n = this.gw * this.gh; this.stain = new Uint8Array(n); this.edge = new Uint8Array(n); this.hw = Math.ceil(w / 4); this.hh = Math.ceil(h / 4); this.head = new Int32Array(this.hw * this.hh);
+    const teams = Math.max(...seats.map((s) => s.team)) + 1; this.vis = Array.from({ length: teams }, () => new Uint8Array(n)); this.been = Array.from({ length: teams }, () => new Uint8Array(n));
+    this.sides = new Set(seats.map((s) => s.team)).size; this.need = doomGates(seats.length, this.sides);
+    for (const s of map.sites) { let wet = false; for (let y = -16; y <= 16 && !wet; y++) for (let x = -16; x <= 16; x++) if (x * x + y * y < 256 && this.landAt(s.x + x, s.y + y) === 1) { wet = true; break; } const g: Gate = { e: 'g', id: this.ids++, site: this.gates.length, x: s.x, y: s.y, o: -1, hp: 0, max: RULES.gateHp, done: 0, capBy: -1, cap: 0, r: 0, hidden: false, seen: 0, known: 0, wet, count: 0 }; this.gates.push(g); this.ents.set(g.id, g); this.block(s.x, s.y, 3, g.id); }
+    seats.forEach((s, i) => {
+      this.players.push({ f: s.f, team: s.team, bot: s.bot ? { level: s.bot, plan: '', target: -1, wave: 0, fell: 0, next: 0, home: 0 } : null, name: s.name ?? FACTIONS[s.f].name, power: RULES.startPower, doom: 0, signs: [], books: [], omens: [0, 0, 0], sup: 0, supMax: 0, alive: true, homeless: 0, gods: 0, ready: null, prep: null, n: { kills: 0, lost: 0, cult: 0, caught: 0, lostCult: 0, raised: 0, spoiled: 0, ate: 0, gave: 0, king: 0, preach: 0, regions: 0, made: 0 } });
+      const at = map.starts[i], g = this.gates[at.site]; this.addBuild('heart', i, at.x, at.y, 1); g.o = i; g.hp = g.max; g.done = 1; g.r = 14; this.spots.push({ x: g.x, y: g.y, r: 14, max: RULES.stain, o: i, keep: true, kind: 'gate', id: g.id });
+      for (let k = 0; k < 4; k++) { const u = this.addUnit('Acolyte', i, g.x + (k % 2 ? 2.4 : -2.4), g.y + (k < 2 ? 2.4 : -2.4)); u.ord = { k: 'chant', id: g.id }; }
+    });
+    this.spread(); this.look();
+  }
+  // ------------------------------------------------------------------ small helpers
+  rnd() { this.seed = (this.seed + 0x6d2b79f5) | 0; let t = Math.imul(this.seed ^ (this.seed >>> 15), 1 | this.seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+  send(c: Cmd) { this.cmds.push(c); }
+  has(o: number, book: string) { return o >= 0 && this.players[o].books.includes(book); }
+  ally(a: number, b: number) { return a === b || (a >= 0 && b >= 0 && this.players[a].team === this.players[b].team); }
+  bit(o: number) { return o < 0 ? 0 : 1 << this.players[o].team; }
+  sees(o: number, e: { seen: number; o: number }) { return this.ally(o, e.o) || o < 0 || (e.seen & this.bit(o)) !== 0; }
+  landAt(x: number, y: number) { const { w, h } = this.map; return x < 0 || y < 0 || x >= w || y >= h ? 2 : this.land[(y | 0) * w + (x | 0)]; }
+  wet(x: number, y: number) { const l = this.landAt(x, y); if (l === 1) return true; if (l === 0) for (const z of this.zones) if (z.k === 'flood' && d2(x, y, z.x, z.y) < z.r * z.r) return true; return false; }
+  shut(x: number, y: number) { const { w, h } = this.map; if (x < 0 || y < 0 || x >= w || y >= h) return true; const i = (y | 0) * w + (x | 0); return this.land[i] === 2 || this.occ[i] !== 0; }
+  cell(x: number, y: number) { return Math.max(0, Math.min(this.gh - 1, (y / S2) | 0)) * this.gw + Math.max(0, Math.min(this.gw - 1, (x / S2) | 0)); }
+  stainAt(x: number, y: number) { return this.stain[this.cell(x, y)] - 1; }
+  lit(o: number, x: number, y: number) { return this.vis[this.players[o].team][this.cell(x, y)] > 0; }
+  holds(o: number) { return this.gates.reduce((n, g) => n + (g.o === o && g.done >= 1 ? 1 : 0), 0); }
+  regions(o: number) { const s = new Set<number>(); for (const u of this.units) if (u.o === o && u.t !== 'Acolyte') s.add(((u.x / 40) | 0) * 100 + ((u.y / 40) | 0)); return s.size; }
+  working(o: number, k: BuildKind) { return this.builds.some((b) => b.o === o && b.k === k && b.done >= 1 && b.on && !b.walk); }
+  owns(o: number, k: BuildKind) { return this.builds.some((b) => b.o === o && b.k === k && b.done >= 1); }
+  starved(o: number) { return this.builds.reduce((n, b) => n + (b.o === o && b.k !== 'heart' ? 1 : 0), 0) > RULES.feeds * Math.max(1, this.holds(o)); }
+  unitCost(o: number, t: UnitType) { const d = UNITS[t]; return Math.round(d.cost * (this.has(o, 'ThousandYoung') && !d.worker && !d.god ? .9 : 1)); }
+  ritualCost(o: number) { const p = this.players[o]; let c = RULES.ritualCost; for (let i = 0; i < p.gods; i++) c *= 1.5; return Math.round(c * (this.has(o, 'Emissary') ? .75 : 1)); }
+  signSum(o: number) { return this.players[o].signs.reduce((a, b) => a + b, 0); }
+  radius(e: Ent) { return e.e === 'u' ? UNITS[e.t].r * (1 + e.grow * .12) : e.e === 'b' ? BUILDS[e.k].size * .5 : e.e === 'g' ? 1.8 : .8; }
+  gap(a: Ent, b: Ent) { return dist(a, b) - this.radius(a) - this.radius(b); }
+  block(x: number, y: number, s: number, id: number) { const { w } = this.map, x0 = Math.round(x - s / 2), y0 = Math.round(y - s / 2); for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) this.occ[(y0 + j) * w + x0 + i] = id; this.paths.changed(); }
+  addUnit(t: UnitType, o: number, x: number, y: number): Unit {
+    const d = UNITS[t], c = this.map.w / 2, k = Math.sqrt(d2(x, y, c, this.map.h / 2)) || 1, u: Unit = { e: 'u', id: this.ids++, t, o, x, y, fx: (c - x) / k, fy: (this.map.h / 2 - y) / k, hp: d.hp, max: d.hp, ord: { k: 'idle' }, q: [], tgt: 0, cd: 0, hit: 0, hitId: 0, trick: this.tick, stun: 0, root: 0, slow: 0, slowK: 1, sleep: 0, mad: 0, flee: 0, flx: 0, fly: 0, hide: 0, guard: 0, haste: 0, taunt: 0, tauntBy: 0, grow: 0, copy: 0, seen: 0, vx: 0, vy: 0, stuck: 0, hurt: -999, away: 0, carry: [], under: 0, brood: 0 };
+    this.units.push(u); this.ents.set(u.id, u); if (o >= 0) this.players[o].n.made++; return u;
+  }
+  addBuild(k: BuildKind, o: number, x: number, y: number, done: number): Build {
+    const d = BUILDS[k], b: Build = { e: 'b', id: this.ids++, k, o, x, y, hp: done >= 1 ? d.hp : d.hp * .15, max: d.hp, done, on: true, busy: 0, cd: 0, seen: 0, known: 0, walk: null, prog: 0, ritual: 0, ritualHad: false, next: this.tick + 25 * T, hurt: -999, shown: false };
+    this.builds.push(b); this.ents.set(b.id, b); this.block(x, y, d.size, b.id); if (done >= 1) this.finished(b); return b;
+  }
+  private finished(b: Build) { b.done = 1; if (b.k === 'heart') this.spots.push({ x: b.x, y: b.y, r: 12, max: RULES.heartStain, o: b.o, keep: true, kind: 'heart', id: b.id }); else if (this.players[b.o]?.f === 'BG') this.spots.push({ x: b.x, y: b.y, r: 3, max: 11, o: b.o, keep: true, kind: 'tree', id: b.id }); this.ev.push({ k: 'built', id: b.id, x: b.x, y: b.y, o: b.o, t: b.k }); }
+  ground(x: number, y: number, r: number, o: number, kind: Spot['kind'] = 'spoil') { this.spots.push({ x, y, r: 2, max: r, o, keep: true, kind, id: 0 }); }
+
+  // ------------------------------------------------------------------ what the rules allow; the screen and the bots ask these
+  why(p: number, k: BuildKind): string { const pl = this.players[p], d = BUILDS[k]; if (!this.builds.some((b) => b.o === p && b.k === 'heart' && b.done >= 1 && !b.walk) ) return 'Needs a planted Heart'; if (d.needs && !this.owns(p, d.needs)) return `Needs a ${BUILDS[d.needs].name}`; if (this.lineBusy(p, d.line)) return 'Already building'; if (pl.ready !== k && pl.power < buildCost(k, pl.f)) return 'Not enough Power'; return ''; }
+  lineBusy(p: number, line: 'base' | 'guard') { const pl = this.players[p]; if (pl.f === 'GC') return !!((pl.prep && BUILDS[pl.prep.k].line === line) || (pl.ready && BUILDS[pl.ready].line === line)); return this.builds.filter((b) => b.o === p && b.done < 1 && BUILDS[b.k].line === line).length >= this.builds.filter((b) => b.o === p && b.k === 'heart' && b.done >= 1).length; }
+  fits(p: number, k: BuildKind, x: number, y: number, ignore = 0): boolean {
+    const s = BUILDS[k].size, f = this.players[p].f, { w, h } = this.map, x0 = Math.round(x - s / 2), y0 = Math.round(y - s / 2); if (x0 < 2 || y0 < 2 || x0 + s > w - 2 || y0 + s > h - 2) return false;
+    for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) { const n = (y0 + j) * w + x0 + i; if (this.land[n] === 2 || (this.occ[n] !== 0 && this.occ[n] !== ignore) || (this.land[n] === 1 && f !== 'GC')) return false; }
+    for (const g of this.gates) if (Math.abs(g.x - x) < s / 2 + 4.5 && Math.abs(g.y - y) < s / 2 + 4.5) return false;
+    for (const u of this.units) if (!this.ally(u.o, p) && !UNITS[u.t].fly && this.sees(p, u) && Math.abs(u.x - x) < s / 2 + 1 && Math.abs(u.y - y) < s / 2 + 1) return false;
+    if (!this.lit(p, x, y)) return false;
+    if (f === 'CC' && this.units.some((u) => u.o === p && d2(u.x, u.y, x, y) < 144)) return true;
+    const c = [[x, y], [x0 + .5, y0 + .5], [x0 + s - .5, y0 + .5], [x0 + .5, y0 + s - .5], [x0 + s - .5, y0 + s - .5]]; return c.every(([a, b]) => this.stainAt(a, b) === p && !this.edge[this.cell(a, b)]);
+  }
+  whyUnit(p: number, t: UnitType): string { const pl = this.players[p], d = UNITS[t]; if (d.god) return 'Woken at the Altar'; if (!this.owns(p, d.from)) return `Needs a ${d.from === 'signature' ? SIGNATURE[pl.f].name : BUILDS[d.from].name}`; if (t === 'KingInYellow' && (this.units.some((u) => u.o === p && u.t === t) || this.circles.some((c) => c.o === p && c.t === t))) return 'Only one King'; if (t === 'KingInYellow' && !pl.books.length) return 'Needs 1 Spellbook'; if (pl.sup + d.sup > pl.supMax) return 'Not enough supply: take more Gates'; if (pl.power < this.unitCost(p, t)) return 'Not enough Power'; return ''; }
+  canCircle(p: number, x: number, y: number) { if (this.shut(x, y) || this.stainAt(x, y) !== p || this.edge[this.cell(x, y)]) return false; for (const u of this.units) if (!this.ally(u.o, p) && this.sees(p, u) && d2(u.x, u.y, x, y) < RULES.circleClear ** 2) return false; return true; }
+  whyRitual(p: number): string { const pl = this.players[p]; if (!this.owns(p, 'altar')) return 'Needs an Altar'; if (this.units.some((u) => u.o === p && UNITS[u.t].god && !u.copy)) return 'Your god already walks'; if (this.builds.some((b) => b.o === p && b.ritual > 0)) return 'The ritual has begun'; if (pl.books.length < RULES.ritualBooks) return `Needs ${RULES.ritualBooks} Spellbooks`; if (this.units.filter((u) => u.o === p && u.t === 'Acolyte').length < RULES.ritualBy) return 'Needs 4 Acolytes'; if (pl.power < this.ritualCost(p)) return `Needs ${this.ritualCost(p)} Power`; return ''; }
+  whyOmen(p: number, i: number): string { const pl = this.players[p], o = OMENS[pl.f][i]; if (pl.books.length < o.at) return `Needs ${o.at} Spellbook${o.at > 1 ? 's' : ''}`; if (!this.working(p, 'reliquary')) return 'Needs a working Reliquary'; if (pl.omens[i] > this.tick) return `Ready in ${Math.ceil((pl.omens[i] - this.tick) / T)} s`; return ''; }
+
+  // ------------------------------------------------------------------ orders
+  private obey(c: Cmd) {
+    const pl = this.players[c.p]; if (!pl?.alive) return; const mine = (id: number) => { const u = this.ents.get(id); return u?.e === 'u' && u.o === c.p && !u.copy ? u : u?.e === 'u' && u.o === c.p ? u : null; };
+    if (c.c === 'order') {
+      const us = c.u.map(mine).filter((u): u is Unit => !!u), slots = this.slots(us, c.o);
+      us.forEach((u, i) => { let o: Order = { ...c.o }; const d = UNITS[u.t]; if (['chant', 'claim', 'build', 'ritual'].includes(o.k) && !d.worker) { const g = this.ents.get(o.id!); o = g?.e === 'g' && g.o >= 0 && !this.ally(g.o, u.o) ? { k: 'attack', id: g.id } : { k: 'amove', x: g?.x ?? u.x, y: (g?.y ?? u.y) + 4 }; }
+        if (o.x !== undefined && (o.k === 'move' || o.k === 'amove')) { o.sx = slots[i][0]; o.sy = slots[i][1]; }
+        if (c.q && u.ord.k !== 'idle') u.q.push(o); else { if (u.ord.k === 'haul' || u.ord.k === 'ferry') this.drop(u); u.q = []; this.give(u, o); } });
+    } else if (c.c === 'trick') {
+      const all = c.u.map(mine).filter((u): u is Unit => !!u && this.trickReady(u)); let best: Unit | null = null, bd = 1e9; const t = c.id ? this.ents.get(c.id) : undefined; for (const u of all) { const d = d2(u.x, u.y, t?.x ?? c.x, t?.y ?? c.y); if (d < bd) { bd = d; best = u; } } if (best) this.useTrick(best, c.x, c.y, t);
+    } else if (c.c === 'power') {
+      if (pl.f === 'GC' && this.has(c.p, 'Submerge') && this.wet(c.x, c.y) && this.lit(c.p, c.x, c.y)) for (const u of c.u.map(mine)) { if (u && u.t !== 'Acolyte') { u.q = []; this.give(u, { k: 'dive', x: c.x, y: c.y }); } }
+      if (pl.f === 'YS' && this.has(c.p, 'Unnamed')) for (const u of c.u.map(mine)) if (u?.t === 'Hastur' && u.away <= this.tick) { const a = this.units.filter((x) => x.o === c.p && x.t === 'Acolyte').sort((a, b) => d2(a.x, a.y, c.x, c.y) - d2(b.x, b.y, c.x, c.y) || a.id - b.id)[0]; if (a) { this.ev.push({ k: 'blink', id: u.id, x: u.x, y: u.y, x2: a.x, y2: a.y, o: u.o }); u.x = a.x + 2; u.y = a.y + 2; u.away = this.tick + 60 * T; this.give(u, { k: 'idle' }); } }
+    } else if (c.c === 'prep') { if (pl.f === 'GC' && !this.why(c.p, c.k) ) { pl.power -= buildCost(c.k, pl.f); pl.prep = { k: c.k, at: this.tick + BUILDS[c.k].time * T }; } }
+    else if (c.c === 'build') {
+      if (pl.f === 'GC') { if (pl.ready !== c.k || !this.fits(c.p, c.k, c.x, c.y)) return; pl.ready = null; this.addBuild(c.k, c.p, ...this.snap(c.k, c.x, c.y), 1); this.ev.push({ k: 'burst', x: c.x, y: c.y, o: c.p }); return; }
+      if (this.why(c.p, c.k) || !this.fits(c.p, c.k, c.x, c.y)) return; pl.power -= buildCost(c.k, pl.f); const b = this.addBuild(c.k, c.p, ...this.snap(c.k, c.x, c.y), .01);
+      if (pl.f === 'YS') this.units.filter((u) => u.o === c.p && u.t === 'Acolyte' && u.ord.k !== 'ritual' && u.ord.k !== 'claim' && u.ord.k !== 'build').sort((a, z) => dist(a, b) - dist(z, b) || a.id - z.id).slice(0, 3).forEach((u) => { u.q = u.ord.k === 'chant' ? [u.ord] : []; this.give(u, { k: 'build', id: b.id }); });
+    } else if (c.c === 'scrap') { const b = this.ents.get(c.id); if (b?.e === 'b' && b.o === c.p && (b.k !== 'heart' || b.done < 1)) { pl.power += Math.round(buildCost(b.k, pl.f) * (b.done < 1 ? .75 : .4)); this.removeBuild(b); this.ev.push({ k: 'fall', x: b.x, y: b.y, o: b.o, t: b.k, id: b.id }); } }
+    else if (c.c === 'summon') { if (this.whyUnit(c.p, c.t) || !this.canCircle(c.p, c.x, c.y)) return; pl.power -= this.unitCost(c.p, c.t); const k: Circle = { e: 'c', id: this.ids++, o: c.p, t: c.t, x: c.x, y: c.y, hp: RULES.circleHp, max: RULES.circleHp, at: 0, time: 0, by: 0, seen: 0 }; this.circles.push(k); this.ents.set(k.id, k); this.count(); this.ev.push({ k: 'circle', x: c.x, y: c.y, o: c.p, id: k.id }); }
+    else if (c.c === 'unsummon') { const k = this.ents.get(c.id); if (k?.e === 'c' && k.o === c.p) { pl.power += this.unitCost(c.p, k.t); this.removeCircle(k); } }
+    else if (c.c === 'omen') { if (this.whyOmen(c.p, c.i) || (!this.lit(c.p, c.x, c.y) && !(pl.f === 'YS' && c.i === 0)) || !castOmen(this, c.p, c.i, c.x, c.y)) return; pl.omens[c.i] = this.tick + OMENS[pl.f][c.i].cd * T; this.ev.push({ k: 'omen', x: c.x, y: c.y, o: c.p, n: c.i, t: OMENS[pl.f][c.i].name }); }
+    else if (c.c === 'ritual') { if (this.whyRitual(c.p)) return; const a = this.builds.find((b) => b.o === c.p && b.k === 'altar' && b.done >= 1 && !b.walk); if (!a) return; pl.power -= this.ritualCost(c.p); a.ritual = 1; a.ritualHad = false; this.units.filter((u) => u.o === c.p && u.t === 'Acolyte' && !u.copy).sort((x, y) => dist(x, a) - dist(y, a) || x.id - y.id).slice(0, RULES.ritualBy).forEach((u) => { u.q = []; this.give(u, { k: 'ritual', id: a.id }); }); this.ev.push({ k: 'ritual', x: a.x, y: a.y, o: c.p, id: a.id }); }
+    else if (c.c === 'shelter') { const g = this.ents.get(c.id); if (g?.e === 'g' && g.o === c.p) g.hidden = c.on; }
+    else if (c.c === 'walk') { const b = this.ents.get(c.id); if (b?.e === 'b' && b.o === c.p && b.done >= 1 && !b.ritual && (b.k === 'heart' || pl.f === 'YS') && this.landAt(c.x, c.y) === 0) { if (!b.walk) { this.block(b.x, b.y, BUILDS[b.k].size, 0); for (const s of this.spots) if (s.id === b.id) s.keep = false; this.ev.push({ k: 'uproot', id: b.id, x: b.x, y: b.y, o: b.o }); } b.walk = { x: c.x, y: c.y }; } }
+  }
+  snap(k: BuildKind, x: number, y: number): [number, number] { const s = BUILDS[k].size; return [Math.round(x - s / 2) + s / 2, Math.round(y - s / 2) + s / 2]; }
+  /** Places for a group round a point, so they do not all fight for one spot. */
+  private slots(us: Unit[], o: Order): [number, number][] {
+    if (o.x === undefined || us.length < 2) return us.map(() => [o.x ?? 0, o.y ?? 0]); let ax = 0, ay = 0; for (const u of us) { ax += u.x; ay += u.y; } ax = o.x - ax / us.length; ay = o.y! - ay / us.length; const l = Math.sqrt(ax * ax + ay * ay) || 1; ax /= l; ay /= l;
+    const big = Math.max(...us.map((u) => UNITS[u.t].r)), gap = Math.min(5, big * 2 + .5), cols = Math.max(1, Math.ceil(Math.sqrt(us.length * 1.8))), order = us.map((u, i) => i).sort((a, b) => UNITS[us[a].t].range - UNITS[us[b].t].range || a - b), out: [number, number][] = [];
+    order.forEach((i, n) => { const row = (n / cols) | 0, inRow = Math.min(cols, us.length - row * cols), c = (n % cols) - (inRow - 1) / 2, rows = Math.ceil(us.length / cols), back = row - (rows - 1) / 2; let x = o.x! - ay * c * gap - ax * back * gap, y = o.y! + ax * c * gap - ay * back * gap; if (this.shut(x, y) && !UNITS[us[i].t].fly) { x = o.x!; y = o.y!; } out[i] = [x, y]; }); return out;
+  }
+  give(u: Unit, o: Order) { u.ord = o; u.tgt = 0; u.stuck = 0; if (u.hit && o.k !== 'attack') { u.hit = 0; } }
+  private done(u: Unit) { const n = u.q.shift(); this.give(u, n ?? { k: 'idle' }); }
+  trickReady(u: Unit) { const t = TRICKS[u.t]; return !!t && u.trick <= this.tick && u.stun <= this.tick && u.sleep <= this.tick && !u.away && !u.copy && (!t.book || this.has(u.o, t.book)); }
+  useTrick(u: Unit, x: number, y: number, t?: Ent) { const k = TRICKS[u.t]!; if (!this.trickReady(u) || !k.use(this, u, x, y, t)) return false; u.trick = this.tick + Math.round(k.cd(this, u) * T); if (u.hide > this.tick && u.t !== 'FlyingPolyp') u.hide = 0; this.ev.push({ k: 'trick', id: u.id, id2: t?.id, x: u.x, y: u.y, x2: t?.x ?? x, y2: t?.y ?? y, o: u.o, t: u.t }); return true; }
+  drop(u: Unit) { for (const c of u.carry) { const v = this.addUnit(c.t, c.o, u.x + this.rnd() - .5, u.y + this.rnd() - .5); v.hp = c.hp; } u.carry = []; }
+
+  // ------------------------------------------------------------------ hurting and dying
+  damage(t: Ent, n: number, by: Unit | null, o: number) {
+    if (t.e === 'g' && t.done <= 0) return; if (t.e === 'u') { if (t.away) return; if (t.guard > this.tick) n *= .5; t.sleep = 0; t.hurt = this.tick; if (by && t.ord.k === 'idle' && !t.tgt && !UNITS[t.t].worker && this.canHit(t, by)) t.tgt = by.id; }
+    else if (t.e !== 'c') { if (t.e === 'b') { if (t.walk) n *= 1.5; t.hurt = this.tick; } this.warn(t); }
+    t.hp -= n; this.ev.push({ k: 'hit', id: t.id, id2: by?.id, x: t.x, y: t.y, n, o }); if (t.hp > 0) return;
+    if (t.e === 'u') this.kill(t, o, by); else if (t.e === 'c') { this.players[t.o].power += this.unitCost(t.o, t.t) / 2; this.removeCircle(t); this.ev.push({ k: 'broken', x: t.x, y: t.y, o: t.o }); }
+    else if (t.e === 'g') this.loseGate(t, o); else { const c = buildCost(t.k, this.players[t.o].f); if (o >= 0 && !this.ally(o, t.o)) this.players[o].power += Math.round(c * .25); this.removeBuild(t); this.ev.push({ k: 'fall', x: t.x, y: t.y, o: t.o, t: t.k, id: t.id }); if (t.k === 'pit' && t.done >= 1) this.addUnit(ROSTER[this.players[t.o].f][3], -1, t.x, t.y); }
+  }
+  private warned = new Map<number, number>();
+  private warn(t: Build | Gate) { if (t.o < 0 || (this.warned.get(t.o) ?? -9999) > this.tick - 12 * T) return; this.warned.set(t.o, this.tick); this.ev.push({ k: 'alarm', x: t.x, y: t.y, o: t.o }); }
+  kill(u: Unit, by: number, src: Unit | null, quiet = false) {
+    if (!this.ents.has(u.id)) return; const d = UNITS[u.t]; this.ents.delete(u.id); u.hp = 0; if (u.carry.length) this.drop(u); const own = u.o >= 0 ? this.players[u.o] : null, foe = by >= 0 && !this.ally(by, u.o) ? this.players[by] : null;
+    if (u.copy) { this.ev.push({ k: 'gone', id: u.id, x: u.x, y: u.y, o: u.o, t: u.t }); return; }
+    if (own && !quiet) { own.n.lost++; if (u.t === 'Acolyte') { own.n.lostCult++; if (this.has(u.o, 'Passion')) own.power += d.cost; } }
+    if (own && d.god) own.gods++;
+    if (foe) { foe.n.kills++; const cult = d.worker || u.t === 'HighPriest'; if (cult) { foe.n.cult++; if (src && !UNITS[src.t].worker && !UNITS[src.t].god && !this.units.some((v) => v.hp > 0 && this.ally(v.o, u.o) && !UNITS[v.t].worker && v !== u && d2(v.x, v.y, u.x, u.y) < 81)) { this.capture(by, u.t); this.ev.push({ k: 'caught', id: u.id, id2: src.id, x: u.x, y: u.y, o: by, t: u.t }); return; } } }
+    this.ev.push({ k: 'die', id: u.id, x: u.x, y: u.y, o: u.o, t: u.t, n: quiet ? 1 : 0 });
+    if (quiet || d.god) return; const act = this.zones.find((z) => z.k === 'act' && d2(z.x, z.y, u.x, u.y) < z.r * z.r); if (act) { this.raise(act.o, u.x, u.y); return; }
+    this.corpses.push({ x: u.x, y: u.y, t: u.t, o: u.o, until: this.tick + RULES.corpse * T }); for (const v of this.units) if (v.t === 'Ghoul' && v.hp > 0 && this.has(v.o, 'Necrophagy') && d2(v.x, v.y, u.x, u.y) < 100) v.hp = Math.min(v.max, v.hp + 25);
+  }
+  capture(by: number, t: UnitType) { const p = this.players[by]; p.power += RULES.captive * (this.has(by, 'Abduct') ? 2 : 1); p.n.caught++; if (t === 'HighPriest') this.sign(by); }
+  sign(o: number) { const v = [2, 4, 6][(this.rnd() * 3) | 0]; this.players[o].signs.push(v); this.ev.push({ k: 'sign', o, n: v }); }
+  raise(o: number, x: number, y: number) { const p = this.players[o]; if (p.sup + 1 > RULES.supMax) return null; p.sup++; const u = this.addUnit('Undead', o, x, y); u.ord = { k: 'amove', x, y, sx: x, sy: y }; p.n.raised++; this.ev.push({ k: 'rise', id: u.id, x, y, o }); return u; }
+  removeBuild(b: Build) { this.ents.delete(b.id); this.builds = this.builds.filter((x) => x !== b); if (!b.walk) this.block(b.x, b.y, BUILDS[b.k].size, 0); for (const s of this.spots) if (s.id === b.id) s.keep = false; for (const c of this.circles) if (c.by === b.id) { c.by = 0; c.at = 0; } }
+  removeCircle(c: Circle) { this.ents.delete(c.id); this.circles = this.circles.filter((x) => x !== c); const b = this.ents.get(c.by); if (b?.e === 'b') b.busy = 0; this.count(); }
+  private loseGate(g: Gate, to: number) { this.ev.push({ k: 'gatefall', x: g.x, y: g.y, o: g.o, id: g.id }); for (const s of this.spots) if (s.id === g.id) { s.keep = false; s.id = 0; } g.o = -1; g.done = 0; g.hp = 0; g.hidden = false; g.cap = 0; g.capBy = -1; if (to >= 0) this.players[to].power += 40; }
+  private winGate(g: Gate, o: number) { g.o = o; g.done = 1; g.hp = Math.max(g.hp, g.max * .5); g.cap = 0; g.capBy = -1; this.spots.push({ x: g.x, y: g.y, r: 5, max: RULES.stain, o, keep: true, kind: 'gate', id: g.id }); this.ev.push({ k: 'gate', x: g.x, y: g.y, o, id: g.id }); }
+  count() { this.players.forEach((p, i) => { p.sup = 0; p.supMax = Math.min(RULES.supMax, RULES.supBase + RULES.supGate * this.holds(i)); for (const u of this.units) if (u.o === i && u.hp > 0 && !u.copy && !u.brood) p.sup += UNITS[u.t].sup; for (const u of this.units) if (u.o === i) for (const c of u.carry) if (c.o === i) p.sup += UNITS[c.t].sup; for (const c of this.circles) if (c.o === i) p.sup += UNITS[c.t].sup; }); }
+
+  // ------------------------------------------------------------------ who can hit whom, and who is near
+  canHit(u: Unit, t: Ent) { const d = UNITS[u.t]; if (t.id === u.id || t.hp <= 0) return false; if (t.e === 'u') { if (t.away || (UNITS[t.t].fly && !d.air)) return false; const g = t.ord.k === 'chant' ? this.ents.get(t.ord.id!) : null; if (g?.e === 'g' && g.hidden && dist(g, t) < 4) return false; } return true; }
+  foes(o: number, x: number, y: number, r: number, f?: (u: Unit) => boolean) { return this.near(x, y, r, (u) => !this.ally(u.o, o) && this.sees(o, u) && (!f || f(u))); }
+  near(x: number, y: number, r: number, f: (u: Unit) => boolean): Unit[] {
+    const out: Unit[] = [], { hw, hh } = this, R = r + 3, x0 = Math.max(0, ((x - R) / 4) | 0), x1 = Math.min(hw - 1, ((x + R) / 4) | 0), y0 = Math.max(0, ((y - R) / 4) | 0), y1 = Math.min(hh - 1, ((y + R) / 4) | 0);
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) for (let n = this.head[j * hw + i]; n > 0; n = this.link[n - 1]) { const u = this.units[n - 1]; if (!u || u.hp <= 0 || u.away) continue; const q = r + UNITS[u.t].r; if (d2(u.x, u.y, x, y) <= q * q && f(u)) out.push(u); } return out.sort((a, b) => a.id - b.id);
+  }
+  private hash() { this.head.fill(0); if (this.link.length < this.units.length) this.link = new Int32Array(this.units.length * 2); this.units.forEach((u, n) => { const c = Math.max(0, Math.min(this.hh - 1, (u.y / 4) | 0)) * this.hw + Math.max(0, Math.min(this.hw - 1, (u.x / 4) | 0)); this.link[n] = this.head[c]; this.head[c] = n + 1; }); }
+  private findTarget(u: Unit, r: number): Ent | null {
+    let best: Ent | null = null, bs = 1e9; const mad = u.mad > this.tick; if (u.taunt > this.tick) { const t = this.ents.get(u.tauntBy); if (t && this.canHit(u, t)) return t; }
+    for (const v of this.near(u.x, u.y, r, (v) => v !== u && (mad || (!this.ally(v.o, u.o) && this.sees(u.o, v))) && this.canHit(u, v))) { const s = this.gap(u, v) + (UNITS[v.t].worker ? 3 : 0); if (s < bs) { bs = s; best = v; } } if (best || mad) return best;
+    for (const c of this.circles) if (!this.ally(c.o, u.o) && this.sees(u.o, c)) { const s = this.gap(u, c); if (s < r && s < bs) { bs = s; best = c; } }
+    for (const b of this.builds) if (!this.ally(b.o, u.o) && this.sees(u.o, b)) { const s = this.gap(u, b) + (b.k === 'ward' || b.k === 'eye' ? -3 : 2); if (s < r && s < bs) { bs = s; best = b; } }
+    for (const g of this.gates) if (g.o >= 0 && g.done > 0 && !this.ally(g.o, u.o)) { const s = this.gap(u, g) + 2; if (s < r && s < bs) { bs = s; best = g; } } return best;
+  }
+
+  // ------------------------------------------------------------------ one step
+  step() {
+    if (this.winner >= 0) return; this.tick++; const t = this.tick; const cs = this.cmds; this.cmds = []; for (const c of cs) this.obey(c); this.hash();
+    this.players.forEach((p, i) => { if (p.bot && p.alive && (t + i * 5) % 20 === 0) think(this, i); });
+    tickZones(this); for (const s of this.shots) if (s.at <= t) this.land_(s); this.shots = this.shots.filter((s) => s.at > t);
+    for (const u of this.units) if (u.hp > 0) this.act(u); this.push(); if (this.units.some((u) => u.hp <= 0 || !this.ents.has(u.id))) this.units = this.units.filter((u) => u.hp > 0 && this.ents.has(u.id));
+    for (const b of [...this.builds]) this.actBuild(b); this.economy(); if (t % 10 === 0) this.spread(); if (t % 5 === 0) this.look(); if (t % 20 === 0) this.second();
+  }
+  private land_(s: Shot) {
+    const t = this.ents.get(s.to), by = this.ents.get(s.from), src = by?.e === 'u' ? by : null; if (t && t.hp > 0) { s.x = t.x; s.y = t.y; this.damage(t, s.dmg, src, s.o); if (src?.t === 'HighPriest' && t.e === 'u' && t.t === 'Acolyte' && t.hp > 0 && this.has(s.o, 'Dreams') && !this.ally(t.o, s.o)) this.convert(t, s.o); }
+    if (s.splash) for (const v of this.near(s.x, s.y, s.splash, (v) => v.id !== s.to && !this.ally(v.o, s.o) && (s.air || !UNITS[v.t].fly))) this.damage(v, s.dmg * .6, src, s.o);
+  }
+  convert(t: Unit, o: number) { if (this.players[o].sup + 1 > this.players[o].supMax) return; t.o = o; t.q = []; this.give(t, { k: 'idle' }); this.count(); this.ev.push({ k: 'convert', id: t.id, x: t.x, y: t.y, o }); }
+  power(u: Unit) { return UNITS[u.t].dps * UNITS[u.t].period * (u.t === 'Acolyte' && this.has(u.o, 'Frenzy') ? 3 : 1) * (1 + (u.t === 'Shoggoth' && this.has(u.o, 'Absorb') ? u.grow * .2 : 0)); }
+  speed(u: Unit) { const d = UNITS[u.t], t = this.tick; let v = d.speed; if (!d.fly) { const w = this.wet(u.x, u.y); if (w) v *= d.swim ? 1.33 : .6; } if (u.slow > t) v *= u.slowK; if (u.haste > t) v *= 1.5; if (u.t === 'Byakhee' && this.has(u.o, 'Shriek')) v *= 1.4; if (u.t === 'Undead' && u.brood !== 2 && this.has(u.o, 'ScreamingDead') && this.near(u.x, u.y, 14, (k) => k.o === u.o && (k.t === 'KingInYellow' || k.t === 'Hastur')).length) v *= 1.7; return v; }
+  /** Head for a place. True once close enough. */
+  private go(u: Unit, x: number, y: number, near = .35, k = 1, gx = x, gy = y): boolean {
+    const dx = x - u.x, dy = y - u.y, d = Math.sqrt(dx * dx + dy * dy); if (d <= near) return true; if (u.root > this.tick) return false; const def = UNITS[u.t], v = this.speed(u) * k / T; let tx = x, ty = y;
+    if (!def.fly && (d > 2.5 || this.shut(x, y))) { const how = def.swim ? 'swim' : 'walk'; if (d > 14 || !this.clear(u.x, u.y, x, y)) { if (d < 12) { gx = x; gy = y; } const n = (d < 26 ? this.paths.next(this.paths.field(gx | 0, gy | 0, how, 420), u.x, u.y) : null) ?? this.paths.next(this.paths.field(gx | 0, gy | 0, how), u.x, u.y); if (n) { tx = n.x; ty = n.y; } } }
+    const ex = tx - u.x, ey = ty - u.y, e = Math.sqrt(ex * ex + ey * ey) || 1, s = Math.min(v, e); u.vx = ex / e * s; u.vy = ey / e * s; u.fx = ex / e; u.fy = ey / e; return false;
+  }
+  clear(ax: number, ay: number, bx: number, by: number) { const n = Math.ceil(Math.sqrt(d2(ax, ay, bx, by)) * 1.5) || 1; for (let i = 1; i <= n; i++) if (this.shut(ax + (bx - ax) * i / n, ay + (by - ay) * i / n)) return false; return true; }
+  private act(u: Unit) {
+    const t = this.tick, d = UNITS[u.t]; u.vx = u.vy = 0;
+    if (u.copy && u.copy <= t) { this.kill(u, -1, null); return; } if (u.away) { if (u.t === 'Hastur') u.away = u.away > t ? u.away : 0; else if (u.away <= t) { u.away = 0; this.ev.push({ k: 'surface', id: u.id, x: u.x, y: u.y, o: u.o }); } else return; }
+    if (t % T === 0) { if (u.hp < u.max) { if ((u.t === 'Shoggoth' || u.t === 'Starspawn') && this.has(u.o, 'Regenerate')) u.hp += u.max * .02; if (u.hurt < t - 8 * T && u.o >= 0 && this.ally(this.stainAt(u.x, u.y), u.o) && this.stainAt(u.x, u.y) >= 0) u.hp += u.max * .015; u.hp = Math.min(u.max, u.hp); } }
+    if (u.stun > t || u.sleep > t) { u.hit = 0; return; }
+    if (u.flee > t) { u.hit = 0; this.go(u, Math.max(3, Math.min(this.map.w - 3, u.x + u.flx * 6)), Math.max(3, Math.min(this.map.h - 3, u.y + u.fly * 6)), .1, 1.2); return; }
+    if (u.hit) { const v = this.ents.get(u.hitId); if (v) this.face(u, v); if (u.hit > t) return; u.hit = 0; if (v && this.canHit(u, v) && this.gap(u, v) < d.range + 2.2) { const far = d.range > 3 ? Math.max(1, Math.round(this.gap(u, v) / 22 * T)) : 0; this.shots.push({ at: t + far, from: u.id, to: v.id, dmg: this.power(u), splash: d.splash ?? 0, o: u.mad > t ? -2 : u.o, air: !!d.air || !!d.fly, x: v.x, y: v.y }); if (far) this.ev.push({ k: 'shot', id: u.id, id2: v.id, x: u.x, y: u.y, x2: v.x, y2: v.y, o: u.o, n: far, t: u.t }); } return; }
+    const o = u.ord, busy = o.k === 'chant' || o.k === 'claim' || o.k === 'build' || o.k === 'ritual' || o.k === 'cave' || o.k === 'dive' || o.k === 'haul' || o.k === 'ferry' || o.k === 'dash';
+    // fight first: whatever is being attacked, or whatever comes near
+    if (!busy || u.mad > t) {
+      let v = u.tgt ? this.ents.get(u.tgt) : undefined; if (v && (!this.canHit(u, v) || (u.mad <= t && !this.sees(u.o, v)) || (o.k !== 'attack' && u.mad <= t && this.ally(v.o, u.o)))) v = undefined; if (!v) u.tgt = 0;
+      if (o.k === 'attack' && u.mad <= t) { v = this.ents.get(o.id!); if (!v || !this.canHit(u, v) || (v.o < 0 && v.e === 'g') || this.ally(v.o, u.o)) { this.done(u); return; } u.tgt = v.id; }
+      else if (o.k !== 'move' && !(d.worker && !this.has(u.o, 'Frenzy') && o.k === 'idle' && u.hurt < t - 40) && (t + u.id) % 5 === 0) { const w = this.findTarget(u, o.k === 'hold' ? d.range : Math.max(d.range + 1, 10)); if (w && (!v || v.e !== 'u' || this.gap(u, w) < this.gap(u, v) - 1.5 || u.taunt > t)) { u.tgt = w.id; v = w; } }
+      if (v && o.k !== 'move') {
+        const g = this.gap(u, v); if (g <= d.range) { this.face(u, v); if (u.cd <= t) { u.cd = t + Math.round(d.period * T); u.hit = t + Math.max(1, Math.round(d.wind * T)); u.hitId = v.id; u.hide = 0; this.ev.push({ k: 'atk', id: u.id, id2: v.id, o: u.o }); } return; }
+        if (o.k !== 'hold') { if (o.k === 'idle' && o.x === undefined) { o.x = u.x; o.y = u.y; } if (o.k === 'idle' && d2(u.x, u.y, o.x!, o.y!) > 324) { u.tgt = 0; } else { this.go(u, v.x, v.y, 0); return; } } else u.tgt = 0;
+      } else if (o.k === 'idle' && o.x !== undefined && !v) { if (this.go(u, o.x, o.y!, 1.5)) o.x = undefined; return; }
+    }
+    if (o.k === 'move' || o.k === 'amove') { const x = o.sx ?? o.x!, y = o.sy ?? o.y!; if (this.go(u, x, y, .4, 1, o.x!, o.y!)) return this.done(u); const near = d2(u.x, u.y, x, y); if (near < 36) { if (++u.stuck > 50) this.done(u); } else if (u.root <= t) { u.stuck = 0; } return; }
+    if (o.k === 'chant') { const g = this.ents.get(o.id!); if (g?.e !== 'g' || !this.ally(g.o, u.o)) return this.done(u); if (this.ring(u, g, 2.9)) g.count++; return; }
+    if (o.k === 'claim') { const g = this.ents.get(o.id!); if (g?.e !== 'g') return this.done(u); if (g.o >= 0 && this.ally(g.o, u.o) && g.done >= 1) { u.ord = { k: 'chant', id: g.id }; return; } if (this.ring(u, g, 2.9)) this.claim(u, g); return; }
+    if (o.k === 'build' || o.k === 'ritual') { const b = this.ents.get(o.id!); if (b?.e !== 'b' || b.o !== u.o || (o.k === 'build' ? b.done >= 1 : !b.ritual) || b.walk) return this.done(u); if (this.gap(u, b) < 1.1) { this.face(u, b); b.prog++; } else this.go(u, b.x, b.y, 0); return; }
+    if (o.k === 'cave') { const b = this.ents.get(o.id!); if (b?.e !== 'b' || b.k !== 'signature') return this.done(u); if (this.gap(u, b) < 1.4) { const out = this.builds.filter((c) => c.k === 'signature' && c.o === b.o && c !== b && c.done >= 1).sort((a, z) => dist(z, b) - dist(a, b) || a.id - z.id)[0]; if (out) { this.ev.push({ k: 'dive', id: u.id, x: u.x, y: u.y, o: u.o }); u.x = out.x + (this.rnd() - .5) * 3; u.y = out.y + BUILDS.signature.size / 2 + 1.2 + this.rnd() * 2; u.away = t + 2 * T; } return this.done(u); } this.go(u, b.x, b.y, 0); return; }
+    if (o.k === 'dive') { if (this.wet(u.x, u.y)) { const far = Math.sqrt(d2(u.x, u.y, o.x!, o.y!)); this.ev.push({ k: 'dive', id: u.id, x: u.x, y: u.y, o: u.o }); for (let i = 0; i < 12; i++) { const x = o.x! + (this.rnd() - .5) * 8, y = o.y! + (this.rnd() - .5) * 8; if (this.wet(x, y)) { u.x = x; u.y = y; break; } if (i === 11) { u.x = o.x!; u.y = o.y!; } } u.away = t + Math.round((1 + far / 12) * T); return this.done(u); }
+      if (o.n === undefined) { let best = 1e9; for (let y = -40; y <= 40; y += 2) for (let x = -40; x <= 40; x += 2) { const q = x * x + y * y; if (q < best && this.wet(u.x + x, u.y + y)) { best = q; o.sx = u.x + x; o.sy = u.y + y; } } o.n = 1; if (best === 1e9) return this.done(u); } if (o.sx !== undefined) this.go(u, o.sx, o.sy!, .3); return; }
+    if (o.k === 'haul') { let to: Ent | null = null, bd = 1e9; for (const g of [...this.gates.filter((g) => g.o === u.o && g.done >= 1), ...this.builds.filter((b) => b.o === u.o && b.k === 'heart')]) { const q = dist(g, u); if (q < bd) { bd = q; to = g; } } if (!to || !u.carry.length) { this.drop(u); return this.done(u); } if (this.gap(u, to) < 1.5) { for (const c of u.carry) this.capture(u.o, c.t); this.ev.push({ k: 'caught', id: u.id, x: to.x, y: to.y, o: u.o, t: 'home' }); u.carry = []; return this.done(u); } this.go(u, to.x, to.y, 0, .8); return; }
+    if (o.k === 'ferry') { if (this.go(u, o.x!, o.y!, 1.5)) { if (this.shut(u.x, u.y)) { o.x = this.map.w / 2; o.y = this.map.h / 2; return; } this.drop(u); this.done(u); } return; }
+    if (o.k === 'dash') { if (this.go(u, o.x!, o.y!, 1, 4.5) || ++u.stuck > 30) { for (const v of this.near(u.x, u.y, 3.5, (v) => !this.ally(v.o, u.o))) this.damage(v, 90, u, u.o); this.ev.push({ k: 'slam', id: u.id, x: u.x, y: u.y, o: u.o }); this.done(u); } return; }
+  }
+  face(u: Unit, t: { x: number; y: number }) { const dx = t.x - u.x, dy = t.y - u.y, d = Math.sqrt(dx * dx + dy * dy) || 1; u.fx = dx / d; u.fy = dy / d; }
+  /** Stand in a ring round a Gate. True when in place. */
+  private ring(u: Unit, g: Gate, r: number) { const d = dist(u, g); if (d < r + .7) { this.face(u, g); return true; } this.go(u, g.x, g.y, 0); return false; }
+  private claim(u: Unit, g: Gate) {
+    if (g.o < 0) { const p = this.players[u.o]; if (p.power < RULES.gateCost) return; p.power -= RULES.gateCost; g.o = u.o; g.done = 1 / (RULES.gateTime * T); g.hp = g.max * .2; g.cap = this.tick; this.ev.push({ k: 'gatestart', x: g.x, y: g.y, o: u.o, id: g.id }); return; }
+    if (g.o === u.o || this.ally(g.o, u.o)) { if (g.cap !== this.tick) { g.cap = this.tick; g.done += 1 / (RULES.gateTime * T); g.hp = Math.min(g.max, g.hp + g.max * .8 / (RULES.gateTime * T)); if (g.done >= 1) this.winGate(g, g.o); } return; }
+    g.count++; if (g.capBy !== u.o) { g.capBy = u.o; }
+  }
+  private push() {
+    this.hash(); const us = this.units, { w, h } = this.map;
+    for (const u of us) if (u.hp > 0 && !u.away) { u.x += u.vx; u.y += u.vy; }
+    for (let n = 0; n < us.length; n++) {
+      const u = us[n]; if (u.hp <= 0 || u.away) continue; const a = UNITS[u.t], cx = Math.max(0, Math.min(this.hw - 1, (u.x / 4) | 0)), cy = Math.max(0, Math.min(this.hh - 1, (u.y / 4) | 0));
+      for (let j = Math.max(0, cy - 1); j <= Math.min(this.hh - 1, cy + 1); j++) for (let i = Math.max(0, cx - 1); i <= Math.min(this.hw - 1, cx + 1); i++) for (let m = this.head[j * this.hw + i]; m > 0; m = this.link[m - 1]) {
+        if (m - 1 <= n) continue; const v = us[m - 1], b = UNITS[v.t]; if (v.hp <= 0 || v.away || !!a.fly !== !!b.fly) continue; const r = a.r + b.r; let dx = v.x - u.x, dy = v.y - u.y; const q = dx * dx + dy * dy; if (q >= r * r) continue; let d = Math.sqrt(q); if (d < .01) { dx = (n & 1 ? 1 : -1) * .01; dy = (m & 1 ? 1 : -1) * .01; d = .0142; }
+        const ma = a.r * a.r * (u.vx || u.vy ? 1 : u.ord.k === 'chant' || u.root > this.tick ? 6 : 1.6), mb = b.r * b.r * (v.vx || v.vy ? 1 : v.ord.k === 'chant' || v.root > this.tick ? 6 : 1.6), k = (r - d) * .5 / d / (ma + mb); u.x -= dx * k * mb; u.y -= dy * k * mb; v.x += dx * k * ma; v.y += dy * k * ma;
+        const side = (r - d) * .12 / d; if (u.vx || u.vy) { u.x += dy * side; u.y -= dx * side; } if (v.vx || v.vy) { v.x -= dy * side; v.y += dx * side; }
+      }
+    }
+    for (const u of us) { if (u.hp <= 0) continue; u.x = Math.max(2.2, Math.min(w - 2.2, u.x)); u.y = Math.max(2.2, Math.min(h - 2.2, u.y)); if (UNITS[u.t].fly || !this.shut(u.x, u.y)) continue; this.unstick(u); }
+  }
+  private unstick(u: { x: number; y: number }) { const cx = u.x | 0, cy = u.y | 0; for (let r = 1; r < 14; r++) { let best = 1e9, bx = 0, by = 0; for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { if (this.shut(x + .5, y + .5)) continue; const px = Math.max(x + .05, Math.min(x + .95, u.x)), py = Math.max(y + .05, Math.min(y + .95, u.y)), q = d2(px, py, u.x, u.y); if (q < best) { best = q; bx = px; by = py; } } if (best < 1e9) { u.x = bx; u.y = by; return; } } }
+  private actBuild(b: Build) {
+    const p = this.players[b.o], d = BUILDS[b.k], t = this.tick; if (!this.ents.has(b.id)) return;
+    if (b.done < 1) { const speed = p.f === 'YS' ? Math.min(6, b.prog) / 2 : 1; b.prog = 0; const k = speed / (d.time * T); b.done += k; b.hp = Math.min(b.max, b.hp + b.max * .85 * k); if (b.done >= 1) this.finished(b); return; }
+    if (b.walk) { const w = b.walk, dx = w.x - b.x, dy = w.y - b.y, l = Math.sqrt(dx * dx + dy * dy), v = (b.k === 'heart' ? 1.6 : 2.2) / T; if (l > .4) { const n = this.paths.next(this.paths.field(w.x | 0, w.y | 0, 'walk'), b.x, b.y), tx = n && l > 4 ? n.x : w.x, ty = n && l > 4 ? n.y : w.y, e = Math.sqrt(d2(tx, ty, b.x, b.y)) || 1; b.x += (tx - b.x) / e * Math.min(v, e); b.y += (ty - b.y) / e * Math.min(v, e); return; }
+      const spot = this.settle(b.o, b.k, b.x, b.y, b.id); if (!spot) { b.walk = { x: b.x + (this.rnd() - .5) * 14, y: b.y + (this.rnd() - .5) * 14 }; if (this.landAt(b.walk.x, b.walk.y) !== 0) b.walk = { x: b.x, y: b.y }; return; } [b.x, b.y] = spot; b.walk = null; this.block(b.x, b.y, d.size, b.id); if (b.k === 'heart') this.spots.push({ x: b.x, y: b.y, r: 4, max: RULES.heartStain, o: b.o, keep: true, kind: 'heart', id: b.id }); this.ev.push({ k: 'plant', id: b.id, x: b.x, y: b.y, o: b.o }); return; }
+    if (t % 20 === b.id % 20) { const z = this.zones.some((z) => z.k === 'dark' && !this.ally(z.o, b.o) && d2(z.x, z.y, b.x, b.y) < z.r * z.r); b.on = !z && (b.k === 'heart' || p.f === 'CC' || this.ally(this.stainAt(b.x, b.y), b.o)); if (b.hp < b.max && b.hurt < t - 15 * T) b.hp = Math.min(b.max, b.hp + b.max * (p.f === 'BG' ? .02 : .006)); if (b.hurt > t - 5 * T) b.shown = true; else b.shown = false; }
+    if ((b.k === 'ward' || b.k === 'eye') && b.cd <= t && b.on && !this.starved(b.o)) { const sky = b.k === 'eye', r = sky ? 11 : 14; let best: Unit | null = null, bd = 1e9; for (const u of this.foes(b.o, b.x, b.y, r, (u) => !!UNITS[u.t].fly === sky)) { const q = dist(u, b); if (q < bd) { bd = q; best = u; } } if (best) { const n = Math.max(1, Math.round(bd / 26 * T)); b.cd = t + (sky ? 20 : 40); b.shown = true; this.shots.push({ at: t + n, from: b.id, to: best.id, dmg: sky ? 24 : 46, splash: sky ? 0 : 1.2, o: b.o, air: sky, x: best.x, y: best.y }); this.ev.push({ k: 'shot', id: b.id, id2: best.id, x: b.x, y: b.y, x2: best.x, y2: best.y, o: b.o, n, t: b.k }); } }
+    if (b.k === 'signature' && b.on && p.f === 'BG' && b.next <= t) { b.next = t + 25 * T; if (this.units.filter((u) => u.brood === b.id).length < 6) { const g = this.addUnit('Ghoul', b.o, b.x, b.y + 4.2); g.brood = b.id; this.ev.push({ k: 'rise', id: g.id, x: g.x, y: g.y, o: b.o }); } }
+    if (b.k === 'signature' && b.on && p.f === 'YS' && t % 40 === 0) { const i = this.corpses.findIndex((c) => d2(c.x, c.y, b.x, b.y) < 256); if (i >= 0) { const c = this.corpses[i]; if (this.raise(b.o, c.x, c.y)) this.corpses.splice(i, 1); } }
+    if (b.ritual) {
+      const n = b.prog; b.prog = 0; if (n > 0) b.ritualHad = true; if (n >= RULES.ritualBy && b.on) b.ritual++;
+      if (b.ritualHad && !this.units.some((u) => u.o === b.o && u.hp > 0 && u.ord.k === 'ritual')) { b.ritual = 0; p.power += Math.round(this.ritualCost(b.o) / 2); this.ev.push({ k: 'ritualfail', x: b.x, y: b.y, o: b.o }); }
+      else if (b.ritual > RULES.ritualTime * T) { b.ritual = 0; const g = this.addUnit(GOD[p.f], b.o, b.x, b.y + d.size / 2 + 3); this.sign(b.o); this.count(); this.ev.push({ k: 'god', id: g.id, x: g.x, y: g.y, o: b.o, t: g.t }); }
+    }
+  }
+  private settle(o: number, k: BuildKind, x: number, y: number, id: number): [number, number] | null { const own = this.players[o].f; for (let r = 0; r < 8; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue; const [a, b] = this.snap(k, x + i, y + j), s = BUILDS[k].size; let ok = true; for (let v = 0; v < s && ok; v++) for (let u = 0; u < s; u++) { const gx = a - s / 2 + u + .5, gy = b - s / 2 + v + .5; if (this.shut(gx, gy) || (this.landAt(gx, gy) === 1 && own !== 'GC')) { ok = false; break; } } if (ok && this.gates.every((g) => Math.abs(g.x - a) > s / 2 + 3.5 || Math.abs(g.y - b) > s / 2 + 3.5)) return [a, b]; } return null; }
+  private economy() {
+    const t = this.tick;
+    for (const g of this.gates) {
+      if (g.o >= 0 && g.done > 0 && g.done < 1 && g.cap < t - 30 * T) { this.loseGate(g, -1); } else if (g.o >= 0 && g.done >= 1) {
+        if (g.capBy >= 0) { const guards = this.near(g.x, g.y, 9, (u) => this.ally(u.o, g.o) && !UNITS[u.t].worker).length, by = this.near(g.x, g.y, 4, (u) => u.o === g.capBy && u.ord.k === 'claim' && u.ord.id === g.id).length; if (by >= RULES.captureBy && !guards) { g.cap++; if (g.cap > RULES.captureTime * T) { const to = g.capBy, was = g.o; this.loseGate(g, -1); this.winGate(g, to); this.ev.push({ k: 'taken', x: g.x, y: g.y, o: to, n: was }); } } else if (g.cap > 0) g.cap = Math.max(0, g.cap - 2); if (!by) { g.capBy = g.cap ? g.capBy : -1; } }
+        else { const p = this.players[g.o]; if (!g.hidden) { let k = Math.min(RULES.chanters, g.count) * RULES.chant; if (g.wet && this.has(g.o, 'YhaNthlei')) k += 1; if (this.players.some((q, i) => q.alive && !this.ally(i, g.o) && this.has(i, 'Ghroth'))) k *= .85; p.power += k / T; } if (g.hp < g.max && t % 20 === 0) g.hp = Math.min(g.max, g.hp + 2 * g.count); }
+      } g.count = 0;
+    }
+    this.players.forEach((p, i) => {
+      if (!p.alive) return; if (p.f === 'YS' && this.has(i, 'ThirdEye')) p.power += .5 / T * this.spots.filter((s) => s.o === i && s.kind === 'spoil').length; if (p.f === 'BG') p.power += .06 / T * Math.min(9, p.n.regions);
+      if (p.prep && p.prep.at <= t) { p.ready = p.prep.k; p.prep = null; this.ev.push({ k: 'ready', o: i, t: p.ready }); }
+      for (const c of this.circles) if (c.o === i && !c.by) { let best: Build | null = null, bd = 1e9; for (const b of this.builds) if (b.o === i && b.k === UNITS[c.t].from && b.done >= 1 && b.on && !b.walk && !b.busy) { const q = dist(b, c); if (q < bd) { bd = q; best = b; } } if (best) { best.busy = c.id; c.by = best.id; c.time = Math.round((UNITS[c.t].time + 1 + Math.max(0, Math.min(8, (bd - 15) / 5.6))) * T); } }
+    });
+    for (const c of [...this.circles]) if (c.by) { c.at += this.starved(c.o) ? .5 : 1; if (c.at >= c.time) { const o = c.o, u = this.addUnit(c.t, o, c.x, c.y); u.ord = { k: 'idle' }; this.removeCircle(c); if (c.t === 'KingInYellow') this.players[o].n.king = 1; this.ev.push({ k: 'arrive', id: u.id, x: c.x, y: c.y, o, t: c.t }); const g = c.t === 'Acolyte' ? this.gates.filter((g) => g.o === o && g.done >= 1 && dist(g, u) < 26 && this.units.filter((v) => v.ord.k === 'chant' && v.ord.id === g.id).length < RULES.chanters).sort((a, b) => dist(a, u) - dist(b, u))[0] : null; if (g) u.ord = { k: 'chant', id: g.id }; } }
+    this.corpses = this.corpses.filter((c) => c.until > t);
+  }
+  /** Corruption: every source stains a disc, the nearest source wins, and a thin line between rivals belongs to nobody. */
+  private spread() {
+    const { gw, gh } = this, best = new Float64Array(gw * gh).fill(9), rival = new Float64Array(gw * gh).fill(9), own = new Uint8Array(gw * gh);
+    this.spots = this.spots.filter((s) => { s.r = s.keep ? Math.min(s.max, s.r + RULES.stainGrow / 2 * (s.kind === 'gate' ? 1 : 2)) : s.r - RULES.stainDie / 2; return s.r > 1; });
+    for (const s of this.spots) { const R = s.r / S2, cx = s.x / S2, cy = s.y / S2; for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(gh - 1, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(gw - 1, cx + R); x++) { const k = Math.sqrt(d2(x + .5, y + .5, cx, cy)) / R; if (k > 1) continue; const i = y * gw + x; if (k < best[i]) { if (own[i] && own[i] !== s.o + 1) rival[i] = best[i]; best[i] = k; own[i] = s.o + 1; } else if (own[i] !== s.o + 1 && k < rival[i]) rival[i] = k; } }
+    for (let i = 0; i < own.length; i++) { this.stain[i] = own[i]; this.edge[i] = own[i] && rival[i] - best[i] < .14 ? 1 : 0; }
+  }
+  /** Works out what each side can see. */
+  look() {
+    const { gw, gh, tick: t } = this; for (const v of this.vis) v.fill(0);
+    const eye = (o: number, x: number, y: number, r: number) => { if (o < 0) return; const v = this.vis[this.players[o].team], b = this.been[this.players[o].team], R = r / S2, cx = x / S2, cy = y / S2; for (let j = Math.max(0, Math.floor(cy - R)); j <= Math.min(gh - 1, cy + R); j++) for (let i = Math.max(0, Math.floor(cx - R)); i <= Math.min(gw - 1, cx + R); i++) if (d2(i + .5, j + .5, cx, cy) <= R * R) { v[j * gw + i] = 1; b[j * gw + i] = 1; } };
+    for (const u of this.units) if (!u.away) eye(u.o, u.x, u.y, UNITS[u.t].sight); for (const b of this.builds) eye(b.o, b.x, b.y, b.done >= 1 ? BUILDS[b.k].sight : 8); for (const g of this.gates) if (g.o >= 0) eye(g.o, g.x, g.y, 18);
+    for (const z of this.zones) if (z.k === 'moon') eye(z.o, z.x, z.y, z.r); this.spots.forEach((s) => { if (s.kind === 'spoil' && this.has(s.o, 'ThirdEye')) eye(s.o, s.x, s.y, 14); });
+    const team = (e: Ent, hidden: boolean) => { let m = 0; for (let k = 0; k < this.vis.length; k++) if (this.vis[k][this.cell(e.x, e.y)] && (!hidden || this.finds(k, e))) m |= 1 << k; return m; };
+    const towers = this.builds.filter((b) => b.k === 'signature' && b.on && b.done >= 1 && this.players[b.o].f === 'CC');
+    for (const u of this.units) { const veil = u.hide > t || (towers.length > 0 && u.hit === 0 && u.cd < t - 40 && towers.some((b) => b.o === u.o && d2(b.x, b.y, u.x, u.y) < 196)); u.seen = team(u, veil); if (u.t === 'Acolyte') for (const b of towers) if (!this.ally(b.o, u.o)) u.seen |= this.bit(b.o); }
+    for (const b of this.builds) { const secret = this.players[b.o].f === 'CC' && !b.shown && !b.ritual; b.seen = team(b, secret); if (b.ritual) for (let k = 0; k < this.vis.length; k++) b.seen |= 1 << k; b.known |= b.seen; } for (const g of this.gates) { g.seen = team(g, false); if (g.seen) g.known = (g.known & ~g.seen) | (g.o >= 0 ? g.seen : 0); } for (const c of this.circles) c.seen = team(c, false);
+  }
+  private finds(k: number, e: Ent) { const mine = (o: number) => o >= 0 && this.players[o].team === k; if (mine(e.o)) return true; if (this.near(e.x, e.y, e.e === 'b' ? BUILDS[e.k].size / 2 + 6 : 3.5, (u) => mine(u.o)).length) return true; if (this.zones.some((z) => z.k === 'moon' && mine(z.o) && d2(z.x, z.y, e.x, e.y) < z.r * z.r)) return true; return this.builds.some((b) => b.k === 'eye' && b.done >= 1 && b.on && mine(b.o) && d2(b.x, b.y, e.x, e.y) < 256); }
+  private second() {
+    const t = this.tick; this.count();
+    this.players.forEach((p, i) => {
+      if (!p.alive) return; const n = p.n; n.regions = this.regions(i); if (this.units.some((u) => u.o === i && u.t === 'HighPriest' && this.stainAt(u.x, u.y) >= 0 && !this.ally(this.stainAt(u.x, u.y), i))) n.preach = 1;
+      const room = this.owns(i, 'reliquary') ? 6 : 3; for (const b of BOOKS[p.f]) if (p.books.length < room && !p.books.includes(b.id)) { const [a, z] = this.bookAt(i, b.id); if (a >= z) { p.books.push(b.id); this.sign(i); this.ev.push({ k: 'book', o: i, t: b.id }); } }
+      const team = this.players.map((q, k) => (q.team === p.team ? this.holds(k) : 0)).reduce((a, b) => a + b, 0); if (team >= this.need && t % (RULES.doomEvery * T) === 0) p.doom++;
+      if (!this.holds(i) && !this.builds.some((b) => b.o === i && b.k === 'heart')) { if (++p.homeless >= RULES.banish) this.banish(i); } else p.homeless = 0;
+      if (p.doom + this.signSum(i) >= RULES.doomGoal && p.doom > 0) this.win(p.team);
+    });
+    const left = new Set(this.players.filter((p) => p.alive).map((p) => p.team)); if (left.size === 1 && this.sides > 1) this.win([...left][0]);
+  }
+  private win(team: number) { if (this.winner >= 0) return; this.winner = team; this.ev.push({ k: 'win', n: team }); }
+  banish(i: number) { const p = this.players[i]; p.alive = false; for (const u of [...this.units]) if (u.o === i) this.kill(u, -1, null); for (const b of [...this.builds]) if (b.o === i) { this.removeBuild(b); this.ev.push({ k: 'fall', x: b.x, y: b.y, o: i, t: b.k, id: b.id }); } for (const c of [...this.circles]) if (c.o === i) this.removeCircle(c); for (const g of this.gates) if (g.o === i) this.loseGate(g, -1); this.ev.push({ k: 'banish', o: i }); }
+  /** How far a player is towards a Spellbook: [now, needed]. */
+  bookAt(i: number, id: string): [number, number] {
+    const p = this.players[i], n = p.n, g = this.holds(i);
+    switch (id) {
+      case 'Devolve': return [n.kills, 5]; case 'Submerge': return [this.gates.filter((x) => x.o === i && x.done >= 1 && x.wet).length, 2]; case 'Regenerate': return [n.lost, 10]; case 'Dreams': case 'Madness': return [n.preach, 1]; case 'Absorb': return [n.kills, 20];
+      case 'YhaNthlei': case 'ThousandForms': case 'ThousandYoung': return [g, 3]; case 'Abduct': return [n.caught, 3]; case 'Invisibility': return [g, 2]; case 'SeekAndDestroy': return [n.kills, 8]; case 'Emissary': return [Math.floor(p.power), 500];
+      case 'Frenzy': return [n.regions, 4]; case 'Ghroth': return [n.regions, 7]; case 'Necrophagy': return [n.ate, 6]; case 'RedSign': return [n.kills, 10]; case 'BloodSacrifice': return [n.gave, 2];
+      case 'Passion': return [n.lostCult, 5]; case 'Shriek': return [n.cult, 3]; case 'ScreamingDead': return [n.raised, 15]; case 'Zingaya': return [n.spoiled, 1]; case 'Unnamed': return [n.spoiled, 3]; case 'ThirdEye': return [n.king, 1];
+    } return [0, 1];
+  }
+  /** A short number for comparing two machines, and for tests. */
+  check() { let h = this.tick | 0; const mix = (n: number) => { h = Math.imul(h ^ (n * 1024 | 0), 16777619) >>> 0; }; for (const u of this.units) { mix(u.id); mix(u.x); mix(u.y); mix(u.hp); } for (const b of this.builds) { mix(b.id); mix(b.hp); mix(b.x); } for (const p of this.players) { mix(p.power); mix(p.doom); } return h; }
+}
