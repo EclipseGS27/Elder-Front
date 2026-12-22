@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { BUILDS, FACTIONS, type BuildKind, type Faction } from '../src/sim/data';
 import { fogged } from './ground';
 
@@ -89,13 +90,31 @@ const R: Record<Faction, Record<BuildKind, (k: Kit) => void>> = {
 export const matte = fogged(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: .12, flatShading: true }));
 const glows = new Map<string, THREE.Material>();
 export const glowOf = (color: string, k = .8) => { const key = color + k; let m = glows.get(key); if (!m) { m = fogged(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide })); glows.set(key, m); } return m; };
-const cache = new Map<string, THREE.Group>(), real = new Set<string>(), models = new Map<string, THREE.Group>();
+const cache = new Map<string, THREE.Group>(), models = new Map<string, Real>();
 const make = (key: string, color: string, f: (k: Kit) => void) => { let g = cache.get(key); if (!g) { const k = new Kit(); f(k); g = new THREE.Group(); const m = new THREE.Mesh(mergeGeometries(k.matte), matte); m.castShadow = m.receiveShadow = true; g.add(m); if (k.glow.length) { const l = new THREE.Mesh(mergeGeometries(k.glow), glowOf(color)); l.name = 'glow'; g.add(l); } cache.set(key, g); } return g.clone(); };
-export async function loadBuildings() { const list: string[] = await fetch('./models/buildings/list.json').then((r) => (r.ok ? r.json() : [])).catch(() => []); await Promise.all(list.map((n) => new GLTFLoader().loadAsync(`./models/buildings/${n}.glb`).then((g) => { const [f, k] = n.split('-') as [Faction, BuildKind], box = new THREE.Box3().setFromObject(g.scene), s = BUILDS[k].tall / (box.max.y - box.min.y); g.scene.scale.setScalar(s); g.scene.position.y = -box.min.y * s; const h = new THREE.Group(); h.add(g.scene); h.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; fogged(m.material as THREE.Material); } }); models.set(`${f}-${k}`, h); real.add(n); }).catch(() => console.warn(`Building ${n} did not load, keeping the stand-in`)))); }
-export const buildingMesh = (f: Faction, k: BuildKind): THREE.Group => models.get(`${f}-${k}`)?.clone() ?? make(`${f}-${k}`, FACTIONS[f].color, R[f][k]);
+/** Each finished model by file name, with one material per brightness of its painted light. */
+type Real = { body: THREE.Group; mat: THREE.MeshStandardMaterial; lit: Map<number, THREE.Material>; hole?: { y: number; r: number } };
+const GLTF = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), GATE_WIDE = 6.8;
+function shade(r: Real, k: number) { let m = r.lit.get(k); if (!m) { const c = r.mat.clone(); c.emissiveIntensity = k; m = fogged(c); r.lit.set(k, m); } return m; }
+/** Where the opening of a Gate is, so its light can fill it. */
+function opening(g: THREE.Object3D, tall: number) { const ray = new THREE.Raycaster(), hit = (x: number, y: number) => { ray.set(new THREE.Vector3(x, y, -20), new THREE.Vector3(0, 0, 1)); return ray.intersectObject(g, true).length > 0; }; g.updateMatrixWorld(true); let hi = 0, lo = 0; for (let y = tall; y > 0; y -= .05) { const h = hit(0, y); if (!hi && !h && y < tall * .9) hi = y; else if (hi && h) { lo = y; break; } } return { y: (hi + lo) / 2, r: (hi - lo) / 2 }; }
+export async function loadBuildings() {
+  const list: string[] = await fetch('./models/buildings/list.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  await Promise.all(list.map(async (n) => { try {
+    const g = (await GLTF.loadAsync(`./models/buildings/${n}.glb`)).scene, [f, k] = n.split('-'), gate = f === 'GATE', z = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()), wide = Math.max(z.x, z.z), d = BUILDS[k as BuildKind], s = gate ? GATE_WIDE / wide : Math.min(d.tall / z.y, (d.size + 1.3) / wide);
+    g.scale.setScalar(s); const body = new THREE.Group(); body.add(g); const r: Real = { body, mat: undefined!, lit: new Map() }; body.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; r.mat = m.material as THREE.MeshStandardMaterial; r.mat.metalness = gate ? 0 : .3; r.mat.normalScale.setScalar(.7); r.mat.color.setScalar(1.7); for (const t of [r.mat.map, r.mat.normalMap]) if (t) t.anisotropy = 4; m.material = shade(r, .8); } });
+    if (gate) r.hole = opening(body, z.y * s); body.userData.real = n; models.set(n, r);
+  } catch { console.warn(`Building ${n} did not load, keeping the stand-in`); } }));
+}
+export const buildingMesh = (f: Faction, k: BuildKind): THREE.Group => models.get(`${f}-${k}`)?.body.clone() ?? make(`${f}-${k}`, FACTIONS[f].color, R[f][k]);
+/** Set how brightly a building's light burns. */
+export function light(body: THREE.Object3D, color: string, k: number) { const r = models.get(body.userData.real); if (r) { const m = shade(r, k * 1.6); body.traverse((o) => { const b = o as THREE.Mesh; if (b.isMesh) b.material = m; }); return; } const g = body.getObjectByName('glow') as THREE.Mesh | undefined; if (g) g.material = glowOf(color, k); }
+/** The opening the Gate's light fills: its middle height and its radius. */
+export const gateHole = (f?: Faction) => (f && models.get(`GATE-${f}`)?.hole) || models.get('GATE-plain')?.hole || { y: 2.95, r: 1.62 };
 /** The Gate's stones; the light inside is added by the view in its owner's colour. */
-export const gateMesh = () => make('gate', '#888', (k) => { k.cyl(2.5, 2.3, .5, '#5a564f', 0, 0, 0, 12).cyl(2, 1.9, .3, '#4a4740', 0, .5, 0, 12); for (let i = 0; i < 13; i++) { const a = i / 13 * 6.283 + .24; k.box(1.05, 1.02, 1, i % 2 ? '#6b665d' : '#57534b', Math.cos(a) * 2, 2.95 + Math.sin(a) * 2 - .5, 0, [0, 0, a], false); } k.round(4, 2.1, (x, z) => k.cyl(.55, .5, .18, '#4a4740', x, .5, z, 8), Q); });
-export const gateDress = (f: Faction) => make(`gate-${f}`, FACTIONS[f].color, (k) => {
+export const gateMesh = (): THREE.Group => models.get('GATE-plain')?.body.clone() ?? make('gate', '#888', (k) => { k.cyl(2.5, 2.3, .5, '#5a564f', 0, 0, 0, 12).cyl(2, 1.9, .3, '#4a4740', 0, .5, 0, 12); for (let i = 0; i < 13; i++) { const a = i / 13 * 6.283 + .24; k.box(1.05, 1.02, 1, i % 2 ? '#6b665d' : '#57534b', Math.cos(a) * 2, 2.95 + Math.sin(a) * 2 - .5, 0, [0, 0, a], false); } k.round(4, 2.1, (x, z) => k.cyl(.55, .5, .18, '#4a4740', x, .5, z, 8), Q); });
+/** What a faction adds to a Gate it holds. A finished model is the whole Gate, so the plain stones are hidden under it. */
+export const gateDress = (f: Faction): THREE.Group => models.get(`GATE-${f}`)?.body.clone() ?? make(`gate-${f}`, FACTIONS[f].color, (k) => {
   if (f === 'GC') for (const s of [-1, 1]) k.limb([[s * 2.2, .3, .5], [s * 3, 2.4, .3], [s * 2.2, 4.4, .5], [s * .9, 5.4, .4]], .36, .1, GC.b);
   if (f === 'CC') { for (const s of [-1, 1]) k.taper(.8, 4.6, 1.3, .6, CC.s, s * 2.6, .3, 0, [0, 0, -s * .06]).box(.9, .16, 1.3, CC.g, s * 2.55, 2.6, 0); eye3(k, 0, 5.3, .5, .55); }
   if (f === 'BG') { for (const s of [-1, 1]) k.limb([[s * 2.7, 0, -.4], [s * 2.6, 2.4, .6], [s * 2.2, 4.4, .3], [s * .6, 5.2, .5]], .42, .14, BG.s); skull(k, 0, 5.3, .5, .95); }

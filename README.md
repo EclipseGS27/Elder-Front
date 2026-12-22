@@ -28,15 +28,17 @@ Then open the address it prints. PC with mouse and keyboard.
 | `client/hud.ts` | Side panel, map, selection, Omens, Spellbooks |
 | `client/view.ts` | Puts the match on screen |
 | `client/walk.ts` | Hand-made walks for every creature |
-| `client/builds.ts` | Stand-in buildings, until real models arrive |
+| `client/builds.ts` | Loads the building models, with simple stand-ins for any not made yet |
 | `client/ground.ts` | Terrain, corruption, water, fog |
 
 ## Adding a building model
-1. Export a `.glb`, front facing +Z, standing on the ground. It is scaled to fit.
-2. Save it as `client/public/models/buildings/<faction>-<kind>.glb`, for example `GC-heart.glb`.
-3. Add that name to `list.json` in the same folder: `["GC-heart"]`. It replaces the stand-in.
+1. Make the model from its `-main` picture in `art-source/buildings` and save it as `<faction>-<kind>.glb`, for example `BG-den.glb`.
+2. Run `node tools/buildings.mjs <folder>`. It turns, shrinks and lights the model, saves it in `client/public/models/buildings` and updates `list.json`. The stand-in is replaced by itself.
+3. If it faces the wrong way, set its angle in `TURN` in that script and run it again.
 
-Kinds: heart, shrine, den, pit, reliquary, signature, altar, ward, eye. Source pictures go in `art-source/buildings`.
+Done: all nine for Great Cthulhu, the other three Hearts, and the plain Gate. Still stand-ins: the other eight buildings each for Crawling Chaos, Black Goat and Yellow Sign, and the four faction Gates.
+
+Kinds: heart, shrine, den, pit, reliquary, signature, altar, ward, eye.
 
 ## Checks
 `npm run typecheck`, `npm test`, `npm run build`. `npm run balance` plays bot matches and prints who wins.

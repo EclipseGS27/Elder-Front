@@ -3,7 +3,7 @@ import { hudScale } from './hud';
 import * as THREE from 'three';
 import { BUILDS, FACTIONS, OMENS, ROSTER, UNITS, modelOf, type BuildKind, type Faction } from '../src/sim/data';
 import { T, type Build, type Ent, type Ev, type Gate, type Sim, type Unit } from '../src/sim/sim';
-import { buildingMesh, gateDress, gateMesh, glowOf, walkingLeg } from './builds';
+import { buildingMesh, gateDress, gateHole, gateMesh, glowOf, light as burn, walkingLeg } from './builds';
 import { Creature, preload, withModel, writhe } from './creature';
 import { Ground } from './ground';
 import { Lens } from './post';
@@ -12,8 +12,8 @@ import { Vfx, noise, v3, type V3 } from './vfx';
 import { duck, play, sting, type Sfx } from './audio';
 
 interface Fig { u: Unit; root: THREE.Group; m?: Creature; px: number; py: number; x: number; y: number; ang: number; lift: number; dying: number; rise: number; tall: number; strike?: Strike; rate: number; bank: number }
-interface House { b: Build; root: THREE.Group; body: THREE.Group; legs?: THREE.Group[]; px: number; py: number; x: number; y: number; fall: number; lift: number; stamp: number }
-interface Door { g: Gate; root: THREE.Group; dress?: THREE.Object3D; light: THREE.Mesh; o: number }
+interface House { b: Build; root: THREE.Group; body: THREE.Group; legs?: THREE.Group[]; px: number; py: number; x: number; y: number; fall: number; lift: number; stamp: number; heat?: number }
+interface Door { g: Gate; root: THREE.Group; stones: THREE.Group; dress?: THREE.Object3D; light: THREE.Mesh; o: number }
 interface Ring { g: THREE.Mesh; id: number }
 const FLY = 3.2, RIM = (o: number, s: Sim) => (o < 0 ? '#c8c2b0' : FACTIONS[s.players[o].f].color);
 const VOICE: Record<string, [Sfx, number]> = { Cthulhu: ['roar', .75], Nyarlathotep: ['whisper', .7], ShubNiggurath: ['growl', .5], Hastur: ['sting-YS', 1], Shoggoth: ['wet', .7], Starspawn: ['growl', .8], DarkYoung: ['troll', .8], HuntingHorror: ['screech', .8], Byakhee: ['screech', 1.1], KingInYellow: ['whisper', 1], FlyingPolyp: ['gale', 1], Undead: ['hiss', .8], Ghoul: ['growl', 1.5], DeepOne: ['wet', 1.2], Nightgaunt: ['whoosh', .9], Fungi: ['hiss', 1.2] };
@@ -44,7 +44,7 @@ export class View {
     const flat = (color: string, op: number, w: number) => { const m = new THREE.InstancedMesh(new THREE.RingGeometry(w, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), 900); m.frustumCulled = false; m.count = 0; m.renderOrder = 2; this.scene.add(m); return m; }; this.marks = flat('#fff', .5, .84); this.sel = flat('#fff', .9, .92);
     this.pads = new THREE.Mesh(quad, new THREE.MeshBasicMaterial({ transparent: true, opacity: .3, depthWrite: false })); this.area = new THREE.Mesh(quad, mark(1, '#fff')); for (const m of [this.pads, this.area]) { m.visible = false; m.renderOrder = 3; m.position.y = .08; this.scene.add(m); }
     this.lens = new Lens(gl, this.scene, this.camera); const home = s.builds.find((b) => b.o === me); if (home) this.target.set(home.x, 0, home.y);
-    for (const g of s.gates) { const root = gateMesh(), light = new THREE.Mesh(new THREE.CircleGeometry(1.62, 28), mark(3, '#fff')); light.position.y = 2.95; light.visible = false; root.add(light); root.position.set(g.x, 0, g.y); root.rotation.y = .5; this.scene.add(root); this.doors.set(g.id, { g, root, light, o: -1 }); }
+    for (const g of s.gates) { const root = new THREE.Group(), stones = gateMesh(), light = new THREE.Mesh(new THREE.CircleGeometry(1, 32), mark(3, '#fff')); root.add(stones); light.visible = false; root.add(light); root.position.set(g.x, 0, g.y); root.rotation.y = .5; this.scene.add(root); this.doors.set(g.id, { g, root, stones, light, o: -1 }); }
   }
   resize(w: number, h: number) { this.camera.aspect = w / h; const z = hudScale(h); this.camera.setViewOffset(w, h, 156 * z, 40 * z, w, h); this.lens.size(w, h); }
   /** Where on the ground a point of the screen is. */
@@ -90,13 +90,13 @@ export class View {
       const age = this.clock - h.stamp, up = f === 'GC' && b.done >= 1 ? 1 - Math.pow(1 - Math.min(1, age / .9), 3) : b.done; if (f === 'BG') { h.body.scale.set(.35 + .65 * up, .12 + .88 * up, .35 + .65 * up); h.body.position.y = 0; } else h.body.position.y = -d.tall * (1 - up) * 1.02; if (s.tick < 40) h.body.position.y = 0;
       const walking = !!b.walk; if (walking && !h.legs) { h.legs = [0, 1, 2, 3].map((i) => { const l = walkingLeg(f, d.size), g = new THREE.Group(); g.add(l); g.rotation.y = Math.PI / 4 + i * Math.PI / 2; l.position.z = d.size * .3; h.root.add(g); return g; }); } h.lift += ((walking ? d.size * .22 : 0) - h.lift) * Math.min(1, dt * 2.5); if (h.lift > .02) { h.body.position.y = h.lift + Math.sin(this.clock * 5) * .12; h.body.rotation.z = Math.sin(this.clock * 2.5) * .025; } else h.body.rotation.z = 0;
       if (h.legs) h.legs.forEach((l, i) => { l.visible = h.lift > .05; l.position.y = h.lift; l.children[0].rotation.x = Math.max(0, Math.sin(this.clock * 5 + (i % 2) * Math.PI)) * -.35; l.rotation.y = Math.PI / 4 + i * Math.PI / 2 + Math.cos(this.clock * 5 + (i % 2) * Math.PI) * .16; });
-      const glow = h.body.getObjectByName('glow') as THREE.Mesh | undefined; if (glow && mine) glow.material = glowOf(FACTIONS[f].color, b.on ? b.ritual ? 2.6 : b.busy ? 1.5 : .8 : .12);
+      const heat = mine ? b.on ? b.ritual ? 2.6 : b.busy ? 1.5 : .8 : .12 : .8; if (heat !== h.heat) { h.heat = heat; burn(h.body, FACTIONS[f].color, heat); }
       if (b.hp < b.max * .5 && b.done >= 1 && Math.random() < dt * 5) this.vfx.smoke('blast', v3(b.x + (Math.random() - .5) * d.size * .6, d.tall * (.4 + Math.random() * .5), b.y + (Math.random() - .5) * d.size * .6), { size: 1.6, grow: 2.2, life: 1.8, rise: 1.4, color: '#1d1b1a', alpha: .6, heat: b.hp < b.max * .25 ? '#ff6a20' : undefined, power: 1.4 });
       if (b.done < 1 && Math.random() < dt * 5) this.vfx.dust(v3(b.x + (Math.random() - .5) * d.size, 0, b.y + (Math.random() - .5) * d.size), 1, '#4c463f', 2);
       if (b.ritual && Math.random() < dt * 8) { this.vfx.gather(v3(b.x, 5, b.y), FACTIONS[f].color, 9, 1.1, 26); if (Math.random() < .12) { this.vfx.bolt(v3(b.x + (Math.random() - .5) * 8, 24, b.y + (Math.random() - .5) * 8), v3(b.x, 4, b.y), FACTIONS[f].color, { life: .3, width: .2, forks: 3 }); this.snd('bolt', b.x, b.y, .5); } }
     }
     for (const h of this.ruins) { h.fall += dt; h.root.position.y = -h.fall * h.fall * 5; h.root.rotation.z = h.fall * .12; if (h.fall > 1.7) this.scene.remove(h.root); } this.ruins = this.ruins.filter((h) => h.fall <= 1.7);
-    for (const d of this.doors.values()) { const g = d.g, o = g.o >= 0 && ((g.known & bit) || s.ally(g.o, this.me)) ? g.o : -1; if (o !== d.o) { if (d.dress) d.root.remove(d.dress); d.dress = undefined; d.o = o; if (o >= 0) { d.root.add(d.dress = gateDress(s.players[o].f)); (d.light.material as THREE.ShaderMaterial).uniforms.c.value.set(FACTIONS[s.players[o].f].color); } } d.light.visible = o >= 0; const m = (d.light.material as THREE.ShaderMaterial).uniforms; m.t.value = this.clock; m.a.value = (g.hidden ? .25 : 1) * (.2 + .8 * g.done) * (this.lit(g.x, g.y) ? 1 : .3); if (d.dress) d.dress.visible = g.done > .5; }
+    for (const d of this.doors.values()) { const g = d.g, o = g.o >= 0 && ((g.known & bit) || s.ally(g.o, this.me)) ? g.o : -1; if (o !== d.o) { if (d.dress) d.root.remove(d.dress); d.dress = undefined; d.o = o; if (o >= 0) { const w = gateHole(s.players[o].f); d.light.position.y = w.y; d.light.scale.setScalar(w.r * 1.06); d.root.add(d.dress = gateDress(s.players[o].f)); (d.light.material as THREE.ShaderMaterial).uniforms.c.value.set(FACTIONS[s.players[o].f].color); } } d.light.visible = o >= 0; const m = (d.light.material as THREE.ShaderMaterial).uniforms; m.t.value = this.clock; m.a.value = (g.hidden ? .25 : 1) * (.2 + .8 * g.done) * (this.lit(g.x, g.y) ? 1 : .3); if (d.dress) d.dress.visible = g.done > .5; d.stones.visible = !(d.dress?.visible && d.dress.userData.real); }
   }
   private dressing(dt: number) {
     const s = this.s; for (const c of s.circles) { let r = this.rings.get(c.id); if (!r) { r = { id: c.id, g: new THREE.Mesh(quad, mark(0, RIM(c.o, s))) }; r.g.renderOrder = 3; r.g.position.set(c.x, .07, c.y); r.g.scale.setScalar(2.2 + UNITS[c.t].r * 2.4); this.scene.add(r.g); this.rings.set(c.id, r); } r.g.visible = s.sees(this.me, c); const u = (r.g.material as THREE.ShaderMaterial).uniforms; u.t.value = this.clock; u.k.value = c.time ? c.at / c.time : 0; if (r.g.visible && Math.random() < dt * 4) this.vfx.gather(v3(c.x, .6, c.y), RIM(c.o, s), 1.8, .6, 8); }
