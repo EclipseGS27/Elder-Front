@@ -14,7 +14,7 @@ Then open the address it prints. PC with mouse and keyboard.
 - Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 6 creatures, 9 buildings, 6 Spellbooks, 3 Omens and its own way to build.
 - Two maps: Drowned Harbour (2 players) and Black Coast (4 players). Duel, free-for-all, two sides, siege.
 - Computer players at three levels.
-- Not in it yet: online play, Graphics levels, final building models, saved matches.
+- Not in it yet: online play, Graphics levels, saved matches.
 
 ## Layout
 | Where | What |
@@ -29,7 +29,10 @@ Then open the address it prints. PC with mouse and keyboard.
 | `client/view.ts` | Puts the match on screen |
 | `client/walk.ts` | Hand-made walks for every creature |
 | `client/builds.ts` | Loads the building models, with simple stand-ins for any not made yet |
-| `client/ground.ts` | Terrain, corruption, water, fog |
+| `client/ground.ts` | Terrain, roads, cliffs, water, plants, corruption, fog of war |
+| `client/env.ts` | Look of each map (light, colours) and loading of the land art |
+| `client/mason.ts` | Houses, ships, ruins and bridges, built in code |
+| `client/gltf.ts` | The one model loader |
 
 ## Building models
 All 41 are in the game. 13 came from Tripo; the other 28 are sculpted in code by `tools/sculpt` and painted with the drawings in `art-source/buildings`.
@@ -51,4 +54,5 @@ Kinds: heart, shrine, den, pit, reliquary, signature, altar, ward, eye.
 ## Credits
 - Music: "Incantation" by [Scott Buckley](https://www.scottbuckley.com.au), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Sound effects: recorded, listed with licences in `tools/sfx.md`.
+- Land surfaces, rocks, plants and props: [Poly Haven](https://polyhaven.com), CC0. See `tools/env/README.md`.
 - Creatures, art and effects come from the author's Cthulhu Wars fan project.

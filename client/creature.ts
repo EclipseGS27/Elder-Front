@@ -2,7 +2,7 @@
 // Each GLB stands on y = 0, faces +z, is 1 unit tall (scaled to formation.ts heights) and holds clips named Idle, Attack, Hurt and Death.
 // moves.json says when each attack lands and how much faster than life its idle is stored.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { blobs, loader } from './gltf';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { noise, type Sweep } from './vfx';
 import { Walker } from './walk';
@@ -13,11 +13,6 @@ let book: Record<string, Moves> = {};
 const ready = new Map<string, Asset>();
 const waiting = new Map<string, ((a: Asset) => void)[]>();
 let names: Set<string> | null = null;
-const loader = new GLTFLoader();
-/** Some hosts refuse to fetch a blob: address, which is how three.js reads the pictures packed inside a model. There, plain image elements do it. */
-const blobs = (() => { const u = URL.createObjectURL(new Blob(['x'])); return fetch(u).then(() => true, () => false).finally(() => URL.revokeObjectURL(u)); })();
-let plainPictures = false; void blobs.then((ok) => { plainPictures = !ok; });
-loader.register((parser) => { if (plainPictures) (parser as unknown as { textureLoader: THREE.Loader }).textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'pictures' }; });
 const json = (f: string, or: unknown) => fetch(`./models/${f}`).then((r) => (r.ok ? r.json() : or)).catch(() => or);
 const manifest = Promise.all([json('manifest.json', []), json('moves.json', {})]).then(([x, y]) => { names = new Set(x as string[]); book = y as typeof book; });
 

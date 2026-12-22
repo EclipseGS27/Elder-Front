@@ -1,7 +1,6 @@
 // What the land is made of: scanned surfaces, plants, rocks, and the look of each map. All from Poly Haven (CC0), listed in tools/env/README.md.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { blobs, loader } from './gltf';
 
 const FILES = ['rocky_terrain_02', 'coast_sand_rocks_02', 'forest_ground_04', 'cobblestone_floor_04', 'rock_face_04', 'ganges_river_pebbles', 'damp_beach_sand_02', 'dark_rock_02', 'burned_ground_01', 'monastery_stone_floor', 'weathered_plank_siding', 'weathered_brown_planks', 'roof_slates_02', 'castle_brick_07', 'coral_stone_wall', 'large_sandstone_blocks_01', 'rusty_metal_02', 'bark_brown_02'] as const;
 /** Where each surface sits in the stack of textures. */
@@ -11,7 +10,7 @@ type V = [number, number, number];
 export interface Theme { sun: string; sunK: number; sky: string; floor: string; hemi: number; env: number; haze: string; far: string; layers: [number, number, number, number, number, number]; tints: [V, V, V, V, V, V]; scales: [number, number, number, number, number, number]; shallow: string; deep: string; rockTint: V; rockSat: number; sat: number; patch: number; lava: boolean; grass: V; dry: number; leaf: V; wet: number }
 export const THEMES: Record<string, Theme> = {
   // a fishing town the morning after the storm: low gold sun, green downs, bottle-green sea
-  harbour: { sun: '#ffdcb0', sunK: 4.7, sky: '#9cc0e2', floor: '#4a4632', hemi: 1.35, env: .5, haze: '#6f8792', far: '#33444d', layers: [L.grass, L.heath, L.soil, L.cobble, L.cliff, L.pebble], tints: [[1.5, 1.75, 1.6], [1.5, 1.7, 1.2], [1.3, 1.25, 1.15], [.7, .72, .76], [1.5, 1.6, 1.7], [.8, .84, .86]], scales: [.2, .16, .22, .24, .13, .24], shallow: '#23766c', deep: '#05242c', rockTint: [.82, .86, .9], rockSat: .22, sat: .95, patch: .35, lava: false, grass: [.95, 1, .8], dry: .3, leaf: [.85, .95, .8], wet: 1 },
+  harbour: { sun: '#ffdcb0', sunK: 4.7, sky: '#9cc0e2', floor: '#4a4632', hemi: 1.35, env: .5, haze: '#6f8792', far: '#33444d', layers: [L.grass, L.heath, L.soil, L.cobble, L.cliff, L.pebble], tints: [[1.5, 1.75, 1.6], [1.5, 1.7, 1.2], [1.3, 1.25, 1.15], [.7, .72, .76], [1.5, 1.6, 1.7], [.8, .84, .86]], scales: [.2, .16, .22, .24, .13, .24], shallow: '#23766c', deep: '#05242c', rockTint: [.82, .86, .9], rockSat: .22, sat: .95, patch: .35, lava: false, grass: [1.5, 1.32, .8], dry: .3, leaf: [.85, .95, .8], wet: 1 },
   // a dead volcano at dusk: black rock, rust-red scrub, teal water, violet air
   coast: { sun: '#ffd3ac', sunK: 4.6, sky: '#9fa0e6', floor: '#3a2c36', hemi: 1.35, env: .55, haze: '#6b5674', far: '#2c2338', layers: [L.ash, L.heath, L.sand, L.flags, L.basalt, L.pebble], tints: [[.46, .47, .5], [1.2, .9, .66], [.46, .46, .52], [1.05, 1.15, 1.25], [2.2, 2.3, 2.6], [.4, .4, .46]], scales: [.15, .17, .12, .16, .11, .26], shallow: '#167f7c', deep: '#061c33', rockTint: [.42, .43, .5], rockSat: .12, sat: .6, patch: .9, lava: true, grass: [1.05, .72, .5], dry: 1, leaf: [1.2, .62, .5], wet: .5 },
 };
@@ -30,8 +29,9 @@ async function stack(end: string, srgb: boolean) {
 }
 let once: Promise<void> | undefined;
 export const loadLand = () => once ??= (async () => {
+  await blobs;
   const flat = async (f: string, srgb: boolean) => { const t = await new THREE.TextureLoader().loadAsync(`./env/${f}.webp`); t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
-  const [a, b, c, d, list, glb] = await Promise.all([stack('', true), stack('-n', false), flat('flora', true), flat('flora-l', false), fetch('./env/flora.json').then((r) => r.json()) as Promise<Plant[]>, new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('./env/scenery.glb')]); colours = a; reliefs = b; leaves = c; leafLight = d;
+  const [a, b, c, d, list, glb] = await Promise.all([stack('', true), stack('-n', false), flat('flora', true), flat('flora-l', false), fetch('./env/flora.json').then((r) => r.json()) as Promise<Plant[]>, loader.loadAsync('./env/scenery.glb')]); colours = a; reliefs = b; leaves = c; leafLight = d;
   for (const p of list) (plants[p.g] ??= []).push(p); glb.scene.updateMatrixWorld(true);
   glb.scene.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; let n = o as THREE.Object3D; while (n && !n.name.match(/_\d\d.*\d$|statue/)) n = n.parent!; const k = (n?.name ?? m.name).replace(/#?\d+(_\d+)?$/, '').replace(/[#_]+$/, ''); (pieces[k] ??= []).push({ geo: m.geometry, mat: m.material as THREE.MeshStandardMaterial, fix: m.matrixWorld.clone(), box: new THREE.Box3().setFromObject(m) }); });
 })();

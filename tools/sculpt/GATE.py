@@ -72,4 +72,4 @@ def YS():
         s.slab([(m*4,79),(m*9,80.6),(m*13,75),(m*18,74),(m*20,70),(m*15,69),(m*8,70)],8,13,r=.8)
     with s.at((0,75,9.6)):_y.mask(s,18)
     with s.at((0,81,5)):_y.crown(s,8.6,8,7,.9,1.15,(1,.7))
-    s.rough(.12);return dict(s=s,front_back=True,topmax=22,side='R',main=(-19,28),fe=8,tris=17000)
+    s.rough(.12);return dict(s=s,front_back=True,topmax=22,side='R',main=(-19,28),fe=8,tris=17000,own=[(lambda X,Y,Z,N:(Y>44)&(N[:,1]>.28)&(Z<8.4),'rock',(112,111,108)),(lambda X,Y,Z,N:(Z<4)&(np.abs(X)>17)&(Y<30)&(Y>11.6)&(np.abs(X)<46),'rock',(104,103,100)),(lambda X,Y,Z,N:(Y>83.4),'gold',(150,106,44))])

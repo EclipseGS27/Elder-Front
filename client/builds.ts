@@ -2,8 +2,7 @@
 // A finished model replaces its stand-in by itself: put it at public/models/buildings/<faction>-<building>.glb and name it in list.json.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { blobs, loader as GLTF } from './gltf';
 import { BUILDS, FACTIONS, type BuildKind, type Faction } from '../src/sim/data';
 import { fogged } from './ground';
 
@@ -94,11 +93,12 @@ const cache = new Map<string, THREE.Group>(), models = new Map<string, Real>();
 const make = (key: string, color: string, f: (k: Kit) => void) => { let g = cache.get(key); if (!g) { const k = new Kit(); f(k); g = new THREE.Group(); const m = new THREE.Mesh(mergeGeometries(k.matte), matte); m.castShadow = m.receiveShadow = true; g.add(m); if (k.glow.length) { const l = new THREE.Mesh(mergeGeometries(k.glow), glowOf(color)); l.name = 'glow'; g.add(l); } cache.set(key, g); } return g.clone(); };
 /** Each finished model by file name, with one material per brightness of its painted light. */
 type Real = { body: THREE.Group; mat: THREE.MeshStandardMaterial; lit: Map<number, THREE.Material>; hole?: { y: number; r: number } };
-const GLTF = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), GATE_WIDE = 6.8;
+const GATE_WIDE = 6.8;
 function shade(r: Real, k: number) { let m = r.lit.get(k); if (!m) { const c = r.mat.clone(); c.emissiveIntensity = k; m = fogged(c); r.lit.set(k, m); } return m; }
 /** Where the opening of a Gate is, so its light can fill it. */
 function opening(g: THREE.Object3D, tall: number) { const ray = new THREE.Raycaster(), hit = (x: number, y: number) => { ray.set(new THREE.Vector3(x, y, -20), new THREE.Vector3(0, 0, 1)); return ray.intersectObject(g, true).length > 0; }; g.updateMatrixWorld(true); let hi = 0, lo = 0; for (let y = tall; y > 0; y -= .05) { const h = hit(0, y); if (!hi && !h && y < tall * .9) hi = y; else if (hi && h) { lo = y; break; } } return { y: (hi + lo) / 2, r: (hi - lo) / 2 }; }
 export async function loadBuildings() {
+  await blobs;
   const list: string[] = await fetch('./models/buildings/list.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
   await Promise.all(list.map(async (n) => { try {
     const g = (await GLTF.loadAsync(`./models/buildings/${n}.glb`)).scene, [f, k] = n.split('-'), gate = f === 'GATE', z = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()), wide = Math.max(z.x, z.z), d = BUILDS[k as BuildKind], s = gate ? GATE_WIDE / wide : Math.min(d.tall / z.y, (d.size + 1.3) / wide);

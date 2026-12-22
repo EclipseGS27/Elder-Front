@@ -11,6 +11,18 @@ def colours(tex,I,V,F,UV,cam,q,HW,shade=None):
     o[ys,xs]=col[:,:3];return np.clip(o,0,255).astype(np.uint8)
 def view(V,F,UV,tex,cam,HW=900,shade=None):
     c=Cam(*cam.p,cam.tgt,cam.ky);k=HW/2048;p=list(c.p);p[2]*=k;p[3]*=k;p[4]*=k;c.p=tuple(p);q=c.pro(V).astype(np.float64);return colours(tex,raster(q,F,HW,HW)[1],V,F,UV,c,q,HW,shade)
+ENV=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../client/public/env/')
+SCAN=dict(slate=('roof_slates_02',26),plank=('weathered_brown_planks',34),stone=('large_sandstone_blocks_01',60),marble=('monastery_stone_floor',44),rock=('rock_face_04',46),earth=('forest_ground_04',44),gold=('rusty_metal_02',30),cloth=('damp_beach_sand_02',40),bark=('bark_brown_02',30))
+def dress(C,P,N,ao,own):
+    """tops and floors no drawing shows: a scanned surface in the drawing's colour. own: (where, scan, colour, how to lay it)"""
+    C=C.copy()
+    for w,k,c,*uv in own:
+        i=np.where(w(P[:,0],P[:,1],P[:,2],N))[0]
+        if len(i)==0:continue
+        f,per=SCAN[k];t=cv2.imread(ENV+f+'.webp')[...,::-1].astype(np.float32);t=cv2.GaussianBlur(t,(0,0),.8);m=np.abs(N[i]);u,v=uv[0](*P[i].T) if uv else (np.where((m[:,1]>.6)|(m[:,2]>=m[:,0]),P[i,0],P[i,2]),np.where(m[:,1]>.6,P[i,2],-P[i,1]))
+        n=len(i);wd=8192;h=-(-n//wd);pad=lambda z:np.pad(((z/per)%1*1024).astype(np.float32),(0,h*wd-n)).reshape(h,wd);q=cv2.remap(t,pad(u),pad(v),cv2.INTER_LINEAR,borderMode=cv2.BORDER_WRAP).reshape(-1,3)[:n];l=q@np.array([.3,.6,.1]);l=(l/l.mean())[:,None];q=(q/q.mean(0)*.35+l*.65)
+        col=np.asarray(c(*P[i].T) if callable(c) else c,np.float32);C[i]=np.clip(col*q**(.8 if k in('gold','cloth') else 1.1),0,255)*(.5+.5*ao[i])[:,None]
+    return C
 def build(name,fn,quick=False):
     t0=time.time();o=fn();s=o['s'];side=o.get('side','R');V,F=s.mesh();print(name,'sculpt',F.shape[0],f'{time.time()-t0:.0f}s',flush=True)
     A={v:art(name,v) for v in('main','front','side','back')};fx0,fx1,fy0,fy1=box_of(A['front'][1]);U=20.48;hf=None
@@ -96,7 +108,7 @@ def build(name,fn,quick=False):
     if sym:cN,wN=shot('main',P,Ng,2,fl.astype(np.float32),True);wN=wN*np.maximum(up,.04+.96*(bw<.03));L.append((cN,wN*mp*.25))
     if o.get('front_back'):cZ,wZ=shot('main',P,Ng,2,fl.astype(np.float32),'z');L.append((cZ,wZ*.15*np.where(up>.5,1.,.05)))
     # keep the sharpest source at each spot; soft only where they meet
-    W=np.stack([w for _,w in L],1);w2=W/np.maximum(W.max(1,keepdims=True),1e-6);w2=w2**14*(W>1e-4);C=sum(c*w2[:,i:i+1] for i,(c,_) in enumerate(L))/np.maximum(w2.sum(1),1e-6)[:,None];C=fill(C,W.max(1));tex=image(C).clip(0,255)
+    W=np.stack([w for _,w in L],1);w2=W/np.maximum(W.max(1,keepdims=True),1e-6);w2=w2**14*(W>1e-4);C=sum(c*w2[:,i:i+1] for i,(c,_) in enumerate(L))/np.maximum(w2.sum(1),1e-6)[:,None];C=dress(fill(C,W.max(1)),P,Ng,ao,o.get('own',[]));tex=image(C).clip(0,255)
     # normal map: true sculpt + fine relief read from the paint
     e1=v[f[:,1]]-v[f[:,0]];e2=v[f[:,2]]-v[f[:,0]];d1=uv[f[:,1]]-uv[f[:,0]];d2=uv[f[:,2]]-uv[f[:,0]];dt=d1[:,0]*d2[:,1]-d2[:,0]*d1[:,1];dt=np.where(np.abs(dt)<1e-12,1e-12,dt);Tn=(e1*d2[:,1:]-e2*d1[:,1:])/dt[:,None]
     Tp=Tn[I[ys,xs]];Tp=Tp-ns*(Tp*ns).sum(1,keepdims=True);Tp/=np.maximum(np.linalg.norm(Tp,axis=1,keepdims=True),1e-9);hand=np.sign((np.cross(Tp,-1*np.zeros_like(Tp)+ns)*0).sum(1)+1)
