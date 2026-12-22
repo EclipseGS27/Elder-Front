@@ -12,6 +12,7 @@ import { LEVELS, type Level } from '../src/sim/bot';
 import { Sim, T, type Cmd, type Ent, type Ev, type Order, type Seat, type Unit } from '../src/sim/sim';
 import { trickOf } from '../src/sim/tricks';
 import { loadBuildings } from './builds';
+import { loadLand } from './env';
 import { BUILD_KEYS, Hud, hudScale, UNIT_KEYS, esc, photograph, type HudState } from './hud';
 import { View, loadCreatures } from './view';
 import { audioSettings, play, setAudio, setBattleMusic, setMenuMusic, sting } from './audio';
@@ -38,7 +39,7 @@ function how(back: () => void) {
 function sound(back: () => void) { const a = audioSettings(); sheet(`<h2>Sound</h2>${(['volume', 'music', 'sfx'] as const).map((k) => `<label>${{ volume: 'Everything', music: 'Music', sfx: 'Effects' }[k]}<input type="range" min="0" max="1" step=".05" value="${a[k]}" data-k="${k}"></label>`).join('')}<div class="line"><button class="plate" data-x>Close</button></div>`, true); page.oninput = (e) => { const i = e.target as HTMLInputElement; setAudio({ [i.dataset.k!]: +i.value }); }; page.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-x]')) { page.innerHTML = ''; page.oninput = null; back(); } }; }
 async function begin(seed = (Math.random() * 1e9) | 0) {
   const m = MODES[pref.mode], fs = [pref.f, ...pref.foes.slice(0, m.teams.length - 1)], seats: Seat[] = fs.map((f, i) => ({ f, team: m.teams[i], bot: i ? pref.level : undefined }));
-  page.onclick = null; page.innerHTML = '<div class="scene load"><h1>Elder Front</h1><div class="sub">The stars are nearly right</div><div class="bar"><i style="width:4%"></i></div></div>'; const bar = page.querySelector<HTMLElement>('.bar i')!; await Promise.all([loadBuildings(), new Promise<void>((ok) => { loadCreatures([...new Set(fs)], (k) => { bar.style.width = `${4 + k * 96}%`; if (k >= 1) ok(); }); setTimeout(ok, 90000); })]); photograph(pref.f); setMenuMusic(false); page.innerHTML = ''; game = new Match(new Sim(MAPS[m.map](), seats, seed), 0); sting(pref.f, .7);
+  page.onclick = null; page.innerHTML = '<div class="scene load"><h1>Elder Front</h1><div class="sub">The stars are nearly right</div><div class="bar"><i style="width:4%"></i></div></div>'; const bar = page.querySelector<HTMLElement>('.bar i')!; await Promise.all([loadBuildings(), loadLand(), new Promise<void>((ok) => { loadCreatures([...new Set(fs)], (k) => { bar.style.width = `${4 + k * 96}%`; if (k >= 1) ok(); }); setTimeout(ok, 90000); })]); photograph(pref.f); setMenuMusic(false); page.innerHTML = ''; game = new Match(new Sim(MAPS[m.map](), seats, seed), 0); sting(pref.f, .7);
 }
 
 // ---------------------------------------------------------------- a match

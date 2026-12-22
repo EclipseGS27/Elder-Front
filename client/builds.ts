@@ -102,7 +102,7 @@ export async function loadBuildings() {
   const list: string[] = await fetch('./models/buildings/list.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
   await Promise.all(list.map(async (n) => { try {
     const g = (await GLTF.loadAsync(`./models/buildings/${n}.glb`)).scene, [f, k] = n.split('-'), gate = f === 'GATE', z = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()), wide = Math.max(z.x, z.z), d = BUILDS[k as BuildKind], s = gate ? GATE_WIDE / wide : Math.min(d.tall / z.y, (d.size + 1.3) / wide);
-    g.scale.setScalar(s); const body = new THREE.Group(); body.add(g); const r: Real = { body, mat: undefined!, lit: new Map() }; body.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; r.mat = m.material as THREE.MeshStandardMaterial; r.mat.metalness = gate ? 0 : .3; r.mat.normalScale.setScalar(.7); r.mat.color.setScalar(1.7); for (const t of [r.mat.map, r.mat.normalMap]) if (t) t.anisotropy = 4; m.material = shade(r, .8); } });
+    g.scale.setScalar(s); const body = new THREE.Group(); body.add(g); const r: Real = { body, mat: undefined!, lit: new Map() }; body.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; r.mat = m.material as THREE.MeshStandardMaterial; r.mat.metalness = gate ? 0 : .3; r.mat.normalScale.setScalar(.7); r.mat.color.setScalar(gate ? .85 : 1.3); for (const t of [r.mat.map, r.mat.normalMap]) if (t) t.anisotropy = 4; m.material = shade(r, .8); } });
     if (gate) r.hole = opening(body, z.y * s); body.userData.real = n; models.set(n, r);
   } catch { console.warn(`Building ${n} did not load, keeping the stand-in`); } }));
 }
