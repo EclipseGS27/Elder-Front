@@ -10,6 +10,8 @@ npm run dev
 ```
 Then open the address it prints. PC with mouse and keyboard.
 
+Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-Front/ once GitHub Pages is on (Settings > Pages > Source: GitHub Actions).
+
 ## What is in it
 - Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 6 creatures, 9 buildings, 6 Spellbooks, 3 Omens and its own way to build.
 - Two maps: Drowned Harbour (2 players) and Black Coast (4 players). Duel, free-for-all, two sides, siege.
