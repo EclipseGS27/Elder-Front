@@ -31,12 +31,17 @@ Then open the address it prints. PC with mouse and keyboard.
 | `client/builds.ts` | Loads the building models, with simple stand-ins for any not made yet |
 | `client/ground.ts` | Terrain, corruption, water, fog |
 
-## Adding a building model
-1. Make the model from its `-main` picture in `art-source/buildings` and save it as `<faction>-<kind>.glb`, for example `BG-den.glb`.
-2. Run `node tools/buildings.mjs <folder>`. It turns, shrinks and lights the model, saves it in `client/public/models/buildings` and updates `list.json`. The stand-in is replaced by itself.
-3. If it faces the wrong way, set its angle in `TURN` in that script and run it again.
+## Building models
+All 41 are in the game. 13 came from Tripo; the other 28 are sculpted in code by `tools/sculpt` and painted with the drawings in `art-source/buildings`.
 
-Done: all nine for Great Cthulhu, the other three Hearts, and the plain Gate. Still stand-ins: the other eight buildings each for Crawling Chaos, Black Goat and Yellow Sign, and the four faction Gates.
+To change a sculpted one:
+1. Edit its function in `tools/sculpt` (`CC.py`, `BG.py`, `YS.py`, or `GATE.py`). 1 unit is 1% of the drawing's width, x right, y up, +z towards the viewer of the front drawing.
+2. `python tools/sculpt/make.py -q BG-den` draws the shape over the art in `tools/sculpt/out`. Without `-q` it makes the painted `.glb` there, in about a minute and a half.
+3. `node tools/buildings.mjs tools/sculpt/out BG-den` shrinks and lights it and saves it in `client/public/models/buildings`.
+
+Python needs numpy, scipy, numba, opencv-python-headless, scikit-image, trimesh, pillow, xatlas and fast-simplification.
+
+To add one made elsewhere, save it as `<faction>-<kind>.glb` and run step 3 on its folder. If it faces the wrong way, set its angle in `TURN` in that script.
 
 Kinds: heart, shrine, den, pit, reliquary, signature, altar, ward, eye.
 
