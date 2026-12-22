@@ -11,7 +11,7 @@ npm run dev
 Then open the address it prints. PC with mouse and keyboard.
 
 ## What is in it
-- Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 7 creatures, 9 buildings, 6 Spellbooks, 3 Omens and its own way to build.
+- Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 6 creatures, 9 buildings, 6 Spellbooks, 3 Omens and its own way to build.
 - Two maps: Drowned Harbour (2 players) and Black Coast (4 players). Duel, free-for-all, two sides, siege.
 - Computer players at three levels.
 - Not in it yet: online play, Graphics levels, final building models, saved matches.
