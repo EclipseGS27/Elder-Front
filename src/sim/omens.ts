@@ -2,7 +2,7 @@
 import { OMENS, UNITS } from './data';
 import { omenLevel, shallows } from './ways';
 import { T, dist, type Sim } from './sim';
-export interface Zone { k: 'flood' | 'dark' | 'wind' | 'moon' | 'act' | 'rain'; x: number; y: number; r: number; o: number; until: number }
+export interface Zone { k: 'flood' | 'dark' | 'wind' | 'moon' | 'act' | 'rain' | 'slime'; /** Follows this creature. */ on?: number; x: number; y: number; r: number; o: number; until: number }
 export function castOmen(s: Sim, o: number, i: number, x: number, y: number): boolean {
   const f = s.players[o].f, lv = Math.max(1, omenLevel(s, o, i)) - 1, r = OMENS[f][i].r[lv], n = OMENS[f][i].n[lv], t = s.tick, zone = (k: Zone['k'], sec: number) => { s.zones.push({ k, x, y, r, o, until: t + sec * T }); return true; }, foes = () => s.foes(o, x, y, r);
   switch (f + i) {
@@ -21,6 +21,8 @@ export function castOmen(s: Sim, o: number, i: number, x: number, y: number): bo
   } return false;
 }
 export function tickZones(s: Sim) {
+  for (const z of s.zones) if (z.k === 'slime' && s.tick % 10 === 0) { for (const u of s.near(z.x, z.y, z.r, (u) => !s.ally(u.o, z.o) && !UNITS[u.t].fly)) s.damage(u, 7, null, z.o); }
+  for (const z of s.zones) if (z.k === 'wind' && s.knows(z.o, 'cWind')) { const v = s.foes(z.o, z.x, z.y, 45, (u) => !UNITS[u.t].meek).sort((a, b) => dist(a, z) - dist(b, z) || a.id - b.id)[0], d = v ? dist(v, z) : 0; if (v && d > 1) { z.x += (v.x - z.x) / d * 4 / T; z.y += (v.y - z.y) / d * 4 / T; } }
   for (const z of s.zones) if (z.k === 'wind' && s.tick % 10 === 0) { for (const u of s.near(z.x, z.y, z.r, (u) => !s.ally(u.o, z.o))) s.damage(u, 28, null, z.o); for (const b of [...s.builds, ...s.gates]) if (b.o >= 0 && !s.ally(b.o, z.o) && dist(b, z) < z.r) s.damage(b, 32, null, z.o); }
   if (s.zones.some((z) => z.until <= s.tick)) s.zones = s.zones.filter((z) => z.until > s.tick);
 }

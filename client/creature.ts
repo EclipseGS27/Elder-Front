@@ -7,6 +7,8 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { noise, type Sweep } from './vfx';
 import { Rig } from './finish';
 import { Walker, rest } from './walk';
+import { gear } from './gear';
+import type { Faction } from '../src/sim/data';
 
 interface Moves { hits: number[]; idle: number }
 type Asset = { name: string; scene: THREE.Group; clips: THREE.AnimationClip[]; moves: Moves; paths: Map<string, Sweep | null>; double?: { root: THREE.Object3D; mixer: THREE.AnimationMixer } };
@@ -34,13 +36,13 @@ function request(name: string, use: (a: Asset) => void) {
 const clock = { value: 0 };
 /** Advance the shared writhing of every tentacle and hanging cloth. */
 export const writhe = (t: number) => { clock.value = t; };
-interface Skin { fury: { value: number }; reveal: { value: number }; flash: { value: number }; gone: { value: number }; ember: { value: THREE.Color }; lagTexture?: { value: THREE.DataTexture }; lagOn: { value: number } }
+interface Skin { fury: { value: number }; reveal: { value: number }; flash: { value: number }; gone: { value: number }; ember: { value: THREE.Color }; lagTexture?: { value: THREE.DataTexture }; lagOn: { value: number }; /** Another colour over the whole body, and glowing veins; the last number is how much. */ dye: { value: THREE.Vector4 }; vein: { value: THREE.Vector4 } }
 function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin) {
   const m = src.clone() as THREE.MeshStandardMaterial, tint = new THREE.Color(color), lag = !!skin.lagTexture;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { rimTint: { value: tint }, grain: { value: noise() }, swayTime: clock }, skin);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot;').replace('#include <project_vertex>', '#include <project_vertex>\n vSpot = (modelMatrix * vec4(transformed, 1.)).xyz;');
-    if (sway) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform float swayTime, fury;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot, vRest;').replace('#include <project_vertex>', '#include <project_vertex>\n vRest = position; vSpot = (modelMatrix * vec4(transformed, 1.)).xyz;');
+    if (sway) s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform highp float swayTime; uniform float fury;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec3 q = position * 11.; float w = _sway * (.013 + .02 * fury), tt = swayTime * (1.5 + 2.5 * fury);
           transformed += w * vec3(sin(tt + q.y * 1.3 + q.x * .7) + .5 * sin(tt * 1.7 + q.z * 1.9), .6 * sin(tt * .8 + q.x * 1.1 + q.z), cos(tt * .9 + q.y * 1.5 + q.x) + .5 * cos(tt * 1.6 + q.x * 1.7));`);
@@ -51,9 +53,10 @@ function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin) {
       .replace('#include <skinning_vertex>', `vec4 loose = bindMatrix*vec4(transformed, 1.);
         #include <skinning_vertex>
         if (_soft*lagOn > .01) { vec4 l = lagBone(skinIndex.x)*loose*skinWeight.x + lagBone(skinIndex.y)*loose*skinWeight.y + lagBone(skinIndex.z)*loose*skinWeight.z + lagBone(skinIndex.w)*loose*skinWeight.w; vec3 pull = ((bindMatrixInverse*l).xyz - transformed)*_soft*lagOn*.75; transformed += pull*min(1., .085/max(length(pull), 1e-5)); }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint, ember; uniform float reveal, flash, gone, fury; uniform sampler2D grain; varying vec3 vSpot;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint, ember; uniform float reveal, flash, gone, fury; uniform sampler2D grain; uniform vec4 dye, vein; uniform highp float swayTime; varying vec3 vSpot, vRest;').replace('#include <color_fragment>', '#include <color_fragment>\n if (dye.a > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, dye.rgb*pow(dot(diffuseColor.rgb, vec3(.3, .6, .1)), 1.15)*1.9, dye.a);')
       .replace('#include <opaque_fragment>', `float rimK = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 4.);
         outgoingLight = outgoingLight * 1.6 + (rimTint * .8 + .06) * rimK * (.42 + .5 * fury);
+        if (vein.a > 0.) { float a = texture2D(grain, vRest.xy*.8 + vRest.zz*.4).r*.6 + texture2D(grain, vRest.zy*1.9 + vRest.xx*.7).g*.4, b = abs(a - .5); outgoingLight += vein.rgb*vein.a*(smoothstep(.022, 0., b)*2.2 + smoothstep(.11, 0., b)*.28)*(.65 + .35*sin(swayTime*2.2 - vRest.y*8.)); }
         if (reveal < 900.) { // a god taking shape: burning threads run up the cloth as it knits together
           float grain_ = .5 + .25 * sin(vSpot.x * 23. + vSpot.y * 9.) * sin(vSpot.z * 19. - vSpot.y * 13.) + .25 * sin(vSpot.x * 57. - vSpot.z * 41. + vSpot.y * 31.), left = reveal - vSpot.y - .7 * grain_;
           if (left < 0.) discard; outgoingLight += (rimTint * 3.4 + .5) * exp(-9. * left);
@@ -88,7 +91,7 @@ export class Creature {
   private owed = 0; private rest = false;
   root: THREE.Object3D; length: Record<string, number> = {}; readonly hits: number[];
   private mixer: THREE.AnimationMixer; private acts: Record<string, THREE.AnimationAction> = {}; private busy = ''; private bones = new Map<string, THREE.Object3D>(); private drags: Drag[] = []; private burning = -1;
-  private skin: Skin = { fury: { value: 0 }, reveal: { value: 1e3 }, flash: { value: 0 }, gone: { value: 0 }, ember: { value: new THREE.Color() }, lagOn: { value: 0 } };
+  private skin: Skin = { fury: { value: 0 }, reveal: { value: 1e3 }, flash: { value: 0 }, gone: { value: 0 }, ember: { value: new THREE.Color() }, lagOn: { value: 0 }, dye: { value: new THREE.Vector4() }, vein: { value: new THREE.Vector4() } }; private worn = new Set<string>();
   constructor(private a: Asset, height: number, color: string, still = false) {
     this.root = clone(a.scene); this.root.scale.setScalar(height); this.skin.ember.value.set(color); this.hits = a.moves.hits;
     this.root.traverse((o) => {
@@ -103,12 +106,19 @@ export class Creature {
     const idle = this.acts.Idle; if (idle) { idle.play(); idle.time = Math.random() * idle.getClip().duration; idle.timeScale = (.9 + Math.random() * .2) / a.moves.idle; }
     this.mixer.addEventListener('finished', (e) => { if (this.busy && this.busy !== 'Death' && e.action === this.acts[this.busy]) { this.busy = ''; e.action.fadeOut(.28); this.acts.Idle?.reset().fadeIn(.28).play(); } });
   }
+  /** Another colour for the whole body. */
+  dye(color: string, k = .85) { const c = new THREE.Color(color); this.skin.dye.value.set(c.r, c.g, c.b, k); }
+  /** Put on what an upgrade has grown, and let the veins show it. */
+  wear(art: string, f: Faction, color: string) {
+    const c = new THREE.Color(color); if (this.worn.has(art)) return; this.worn.add(art); this.skin.vein.value.set(c.r, c.g, c.b, Math.min(.7, .16 + .2 * this.worn.size)); const at = stand(this.a);
+    for (const [name, o] of gear(art, f)) { const b = this.bones.get(name), m = at.get(name); if (!b || !m) continue; const p = new THREE.Vector3().setFromMatrixPosition(m); o.matrix.copy(m).invert().multiply(new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)); o.matrixAutoUpdate = false; o.name = 'gear'; b.add(o); }
+  }
   /** Show only what is below this height; anything over 900 shows it all. */
   revealTo(y: number) { this.skin.reveal.value = y; }
   /** Strike now, at a speed that lands the first blow when the rules say it lands. */
   swing(rate: number) { if (this.busy === 'Death') return; const a = this.acts.Attack; if (!a) return; if (this.busy === 'Attack') { this.busy = ''; a.stop(); } a.timeScale = rate; this.once('Attack'); }
   /** Half there: seen by friends only. */
-  ghost(on: boolean) { if (on === this.faint) return; this.faint = on; this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const x = m.material as THREE.Material; x.transparent = on; x.opacity = on ? .38 : 1; x.needsUpdate = true; m.castShadow = !on; } }); }
+  ghost(on: boolean) { if (on === this.faint) return; this.faint = on; this.root.traverse((o) => { const m = o as THREE.Mesh; if (o.name === 'gear') o.visible = !on; else if (m.isMesh && o.parent?.name !== 'gear') { const x = m.material as THREE.Material; x.transparent = on; x.opacity = on ? .38 : 1; x.needsUpdate = true; m.castShadow = !on; } }); }
   private faint = false; private gait?: Walker; private hands?: Rig;
   /** For posing it by hand, on top of everything else, until the next frame. */
   get rig() { return (this.hands ??= new Rig(this.bones, rest(this.a.scene, this.a.clips, this.a.name))); }
@@ -118,11 +128,11 @@ export class Creature {
   stride(step: number, dt: number) { (this.gait ??= new Walker(this.a.scene, this.a.clips, this.a.name, this.bones)).move(step, dt); }
   attack(delay = 0, begin?: () => void) { if (!this.busy) setTimeout(() => { if (this.busy === 'Death') return; this.once('Attack'); begin?.(); }, delay); }
   /** Struck: a white flash, and a flinch unless it is in the middle of its own blow. */
-  struck(weight: number) { if (this.busy === 'Death') return; this.skin.flash.value = .5 + .5 * weight; if (this.busy !== 'Attack') this.once('Hurt'); }
+  struck(weight: number, bulk = 1) { if (this.busy === 'Death') return; this.skin.flash.value = Math.max(this.skin.flash.value, (.5 + .5 * weight) / bulk); if (this.busy !== 'Attack' && (bulk < 2 || weight > .5)) this.once('Hurt'); }
   /** Seconds the death takes, or 0 when the model has none. */
   die() { this.skin.flash.value = 1; this.once('Death'); return this.length.Death ?? 0; }
   /** Burn away, 0 to 1. */
-  fade(k: number, ember: string) { if (this.burning < 0) this.skin.ember.value.set(ember); this.burning = k; this.skin.gone.value = k; if (k > .45) this.root.traverse((o) => { o.castShadow = false; }); }
+  fade(k: number, ember: string) { if (this.burning < 0) this.skin.ember.value.set(ember); this.burning = k; this.skin.gone.value = k; if (k > .45) this.root.traverse((o) => { o.castShadow = false; if (o.name === 'gear') o.visible = false; }); }
   private once(name: string) {
     const a = this.acts[name]; if (!a) return;
     if (this.busy && this.busy !== name) this.acts[this.busy]?.fadeOut(.06);
@@ -149,8 +159,12 @@ export class Creature {
     this.hands?.undo(); this.gait?.undo(); this.mixer.update(dt); if (this.busy !== 'Death') this.gait?.pose(this.busy === 'Attack' ? .35 : 1); const k = this.skin; k.fury.value += ((this.busy === 'Attack' ? 1 : 0) - k.fury.value) * Math.min(1, dt * 5); k.flash.value = Math.max(0, k.flash.value - dt * 11);
     if (!Creature.loose) this.skin.lagOn.value = 0; else if (this.drags.length) { for (const d of this.drags) d.tick(dt, 17, .3); k.lagOn.value = 1; }
   }
-  dispose() { for (const d of this.drags) d.dispose(); this.root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isMesh) (m.material as THREE.Material).dispose(); if (m.isSkinnedMesh) m.skeleton.dispose(); }); }
+  dispose() { for (const d of this.drags) d.dispose(); this.root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isMesh && o.parent?.name !== 'gear') (m.material as THREE.Material).dispose(); if (m.isSkinnedMesh) m.skeleton.dispose(); }); }
 }
+
+/** Where every joint stands when the creature is at rest, in heights. */
+const stood = new Map<string, Map<string, THREE.Matrix4>>();
+function stand(a: Asset) { let m = stood.get(a.name); if (m) return m; m = new Map(); const r = clone(a.scene), idle = a.clips.find((c) => c.name === 'Idle'); r.position.set(0, 0, 0); r.quaternion.identity(); r.scale.setScalar(1); if (idle) { const x = new THREE.AnimationMixer(r); x.clipAction(idle).play(); x.setTime(0); } r.updateMatrixWorld(true); r.traverse((o) => { if ((o as THREE.Bone).isBone) m!.set(o.name, o.matrixWorld.clone()); }); stood.set(a.name, m); return m; }
 
 /** Load models ahead of the moment they are needed. */
 export const preload = (names: string[]) => { for (const n of names) request(n, () => {}); };

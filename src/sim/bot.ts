@@ -1,15 +1,17 @@
 // The computer player. It only uses what its side can see, and gives the same orders a person could.
-import { BUILDS, OMENS, RULES, UNITS, buildCost, type BuildKind, type UnitType } from './data';
+import { BUILDS, GIANT, OMENS, RULES, UNITS, buildCost, type BuildKind, type UnitType } from './data';
 import { T, dist, type Build, type Ent, type Gate, type Sim, type Unit } from './sim';
 import { TRICKS } from './tricks';
+import { whyPost, whySteady, whyWake, hasGiant } from './giants';
+import { LORE, whyLore } from './lore';
 import { able, canSurface, cellOf, omenLevel, pilgrims, reserveSup, stepOf, waiting, whyLevel, whySurface } from './ways';
 export type Level = 'easy' | 'normal' | 'hard';
 /** What a bot remembers between looks. Plain data, so it can be saved. */
 export interface Mind { level: Level; plan: string; target: number; wave: number; fell: number; next: number; home: number }
 const PACE: Record<Level, { every: number; wave: number; grow: number; tricks: number; omens: boolean; gates: number }> = { easy: { every: 4, wave: 26, grow: 7, tricks: .15, omens: false, gates: 3 }, normal: { every: 2, wave: 20, grow: 7, tricks: .6, omens: true, gates: 5 }, hard: { every: 1, wave: 15, grow: 5, tricks: 1, omens: true, gates: 9 } };
 const WANT: Record<string, [UnitType, number][]> = {
-  GC: [['DeepOne', 4], ['Shoggoth', 2], ['Starspawn', 2.5], ['HighPriest', 1]], CC: [['Nightgaunt', 3.5], ['FlyingPolyp', 2.5], ['HuntingHorror', 2.2], ['HighPriest', 1]],
-  BG: [['Ghoul', 4], ['Fungi', 2], ['DarkYoung', 2.5], ['HighPriest', 1]], YS: [['Undead', 5], ['Byakhee', 2], ['KingInYellow', 5], ['HighPriest', 1.6]],
+  GC: [['DeepOne', 4], ['Shoggoth', 2], ['Starspawn', 2.5], ['Dagon', 9], ['HighPriest', 1]], CC: [['Nightgaunt', 3.5], ['FlyingPolyp', 2.5], ['HuntingHorror', 2.2], ['Haunter', 9], ['HighPriest', 1]],
+  BG: [['Ghoul', 4], ['Fungi', 2], ['DarkYoung', 2.5], ['GnophKeh', 9], ['HighPriest', 1]], YS: [['Undead', 5], ['Byakhee', 2], ['KingInYellow', 5], ['Dweller', 9], ['HighPriest', 1.6]],
 };
 const might = (us: Unit[]) => us.reduce((n, u) => n + UNITS[u.t].sup * (.4 + .6 * u.hp / u.max), 0);
 
@@ -45,12 +47,18 @@ export function think(s: Sim, p: number) {
   if (f === 'CC' && me.power - saving > 90 && workers.length > 6 && !ritual && !workers.some((u) => u.ord.k === 'cell') && s.units.filter((u) => u.o === p && u.t === 'Cell').length < RULES.cellMost) { const bit = s.bit(p), g = s.gates.filter((g) => g.o >= 0 && g.done >= 1 && !s.ally(g.o, p) && (g.known & bit || sec > 150) && cellOf(s, g)?.o !== p && !danger(g.x, g.y, 12).length).sort((a, b) => dist(a, home) - dist(b, home) || a.id - b.id)[0], u = g && workers.filter((u) => u.ord.k === 'chant' || u.ord.k === 'idle').sort((a, b) => dist(a, g) - dist(b, g) || a.id - b.id)[0]; if (g && u && s.rnd() < .3) s.send({ p, c: 'trick', u: [u.id], x: g.x, y: g.y, id: g.id }); }
   if (m.level !== 'easy' && !s.whyRitual(p) && army.length > 5) s.send({ p, c: 'ritual' }); const awaking = altar && me.books.length >= (f === 'CC' ? 3 : 4) && !ritual && altar.done >= 1 && m.level !== 'easy' && s.whyRitual(p).endsWith('Power') && done >= 3;
 
+  // ---- Lore, Gate posts, and a god before its time
+  const lore = LORE[f].filter((a) => !me.arts.includes(a.id) && ['', 'Needs'].includes(whyLore(s, p, a.id).slice(0, 5))); if (lore.length) { const a = lore[(p * 5 + me.arts.length * 7 + f.charCodeAt(0)) % lore.length]; if (!whyLore(s, p, a.id)) s.send({ p, c: 'learn', id: a.id }); }
+  if (m.level !== 'easy' && done >= 3 && !wanted && me.power - saving > RULES.postCost[0] + 120 && !gates.some((g) => g.postUp)) { const cx = s.map.w / 2, cy = s.map.h / 2, g = gates.filter((g) => g.done >= 1 && g.post < (sec > 480 ? 2 : 1) && !danger(g.x, g.y, 16).length).sort((a, b) => a.post - b.post || dist(a, { x: cx, y: cy }) - dist(b, { x: cx, y: cy }) || a.id - b.id)[0]; if (g && !whyPost(s, p, g)) s.send({ p, c: 'post', id: g.id }); }
+  if (ritual && !whyWake(s, p) && (danger(altar.x, altar.y, 26).length > 5 || (m.level === 'hard' && altar.ritual > s.riteTicks(p) * .75))) s.send({ p, c: 'wake' });
+  for (const u of army) if (u.t === 'HighPriest' && !whySteady(s, u) && workers.length > 6 && s.near(u.x, u.y, 13, (v) => v.o === p && (v.broke > 0 || v.dread > 70)).length > 3) { s.send({ p, c: 'steady', u: [u.id] }); break; }
+
   // ---- summoning
   const spare = me.power - saving - (wanted && army.length > 4 ? wanted : 0) - (awaking && army.length > 8 ? 9999 : 0), coming: { t: UnitType }[] = [...s.circles.filter((c) => c.o === p), ...me.deep], wish = Math.min(4 * done + 2, m.level === 'easy' ? 12 : 26), cults = workers.length + coming.filter((c) => c.t === 'Acolyte').length; let purse = spare;
   const call = (t: UnitType, near: { x: number; y: number }) => { const many = f === 'BG' && UNITS[t].from !== 'shrine' ? builds.filter((b) => able(s, b, t)).length : 1; if (coming.filter((c) => UNITS[c.t].from === UNITS[t].from).length > 2 * many || s.whyUnit(p, t) || purse < s.unitCost(p, t)) return false; if ((f === 'GC' && t !== 'Acolyte') || (f === 'BG' && UNITS[t].from !== 'shrine')) { s.send({ p, c: 'summon', t, x: home.x, y: home.y }); purse -= s.unitCost(p, t) * many; return true; } for (let i = 0; i < 14; i++) { const x = near.x + (s.rnd() - .5) * 18, y = near.y + (s.rnd() - .5) * 18; if (s.canCircle(p, x, y)) { s.send({ p, c: 'summon', t, x, y }); purse -= s.unitCost(p, t); return true; } } return false; };
   if (cults < wish) { const g = gates.filter((g) => g.done >= 1).sort((a, b) => (count.get(a.id) ?? 0) - (count.get(b.id) ?? 0) || a.id - b.id)[0]; if (g) call('Acolyte', g); }
   if (cults >= Math.min(wish, 5)) for (let k = 0; k < 2; k++) {
-    const have = (t: UnitType) => army.filter((u) => u.t === t).length + coming.filter((c) => c.t === t).length, want = WANT[f].filter(([t]) => builds.some((b) => able(s, b, t)) && (t !== 'KingInYellow' || (me.books.length > 0 && !have(t)))).sort((a, b) => (have(a[0]) + .5) * UNITS[a[0]].sup / a[1] - (have(b[0]) + .5) * UNITS[b[0]].sup / b[1]); if (!want.length) break; if (!call(want[0][0], home) && me.sup + 6 < me.supMax && want[1] && purse > s.unitCost(p, want[0][0])) call(want[1][0], home);
+    const have = (t: UnitType) => army.filter((u) => u.t === t).length + coming.filter((c) => c.t === t).length, want = WANT[f].filter(([t]) => builds.some((b) => able(s, b, t)) && (t !== 'KingInYellow' || (me.books.length > 0 && !have(t))) && (t !== GIANT[f] || (m.level !== 'easy' && me.books.length >= RULES.giantBooks && army.length > 5 && !hasGiant(s, p) && me.sup + UNITS[t].sup <= me.supMax))).sort((a, b) => (have(a[0]) + .5) * UNITS[a[0]].sup / a[1] - (have(b[0]) + .5) * UNITS[b[0]].sup / b[1]); if (!want.length) break; if (!call(want[0][0], home) && me.sup + 6 < me.supMax && want[1] && purse > s.unitCost(p, want[0][0])) call(want[1][0], home);
   }
 
   // ---- Great Cthulhu's reserve: up beside whatever is under attack, or by the enemy when the tide is high
@@ -61,6 +69,7 @@ export function think(s: Sim, p: number) {
   const wild = seen.find((u) => u.t === 'Cell'); if (wild) order(army.filter((u) => u.ord.k !== 'attack').sort((a, b) => dist(a, wild) - dist(b, wild) || a.id - b.id).slice(0, 2), { k: 'attack', id: wild.id });
   const fight = army.filter((u) => (u.t !== 'HighPriest' || army.length > 3) && !(ritual && u.t === 'KingInYellow') && u.ord.k !== 'attack'), strength = might(fight), hit: Ent | undefined = [...builds, ...gates].find((b) => danger(b.x, b.y, 15).some((u) => UNITS[u.t].dps > 5));
   const rite = s.builds.find((b) => b.ritual > 0 && !s.ally(b.o, p)); const all = me.sup > me.supMax * .82 && (f !== 'GC' || s.high || me.power > 500);
+  const block = m.plan === 'attack' && m.level !== 'easy' ? s.walls.find((w) => fight.some((u) => dist(u, w) < 12)) : undefined; if (block && !fight.some((u) => danger(u.x, u.y, 12).length)) order(fight.filter((u) => dist(u, block) < 14 && UNITS[u.t].range < 4).slice(0, 4), { k: 'attack', id: block.id });
   if (hit) { const foes = danger(hit.x, hit.y, 20), t = foes[0]; if (m.plan !== 'defend') { m.plan = 'defend'; } order(fight.filter((u) => dist(u, t) < 60 || m.level !== 'easy').filter((u) => u.ord.k !== 'amove' || dist({ x: u.ord.x!, y: u.ord.y! }, t) > 8), { k: 'amove', x: t.x, y: t.y }); }
   else {
     if (m.plan === 'defend') m.plan = '';

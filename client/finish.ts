@@ -92,8 +92,28 @@ const PLAY: Record<string, (s: Stage) => void> = {
     s.flail(.06, .6); s.hold.k = 1; s.hold.p.copy(p); s.hold.r.set(1.2 * up + 3 * t * up, V.ang + a, .8 * sin(a * 1.4) * up); if (t > .715) s.hold.s.set(1.2, .6, 1.2); if (t < .66 && Math.random() < s.dt * 40) s.v.smoke('dust', p.clone().add(v3(0, V.tall * .4, 0)), { size: 1.8, grow: 2, life: .6, color: s.hue.smoke, alpha: .45, turn: Math.random() * 6 });
     s.cue(.03, () => { s.snd('gale', .9, .9); s.v.funnel(s.from, { r: 1.5, tall: 6, color: s.hue.c, dark: s.hue.dark, life: 1, alpha: .28 }); }); s.cue(.62, () => s.snd('whoosh', .9, .7)); s.cue(.715, () => { thump(s, s.from, 3.4); gore(s, s.from.clone().setY(.6), 1.2); s.snd('slam', .9, 1); });
   },
+  // Hugs it into the nest of feelers on its chest, and squeezes until it stops.
+  Dagon(s) {
+    const { t, rig, K, V } = s, down = slow(t, 0, .18), up = slow(t, .22, .44), sq = hit(t, .5, .6), hold = slow(t, .6, .74), back = slow(t, .78, 1), b = sin(t * 60) * sq * (1 - hold); bow(rig, 38 * down * (1 - up) - 12 * up * (1 - sq) + 20 * sq * (1 - back), 5 * b, 12 * down * (1 - up) + 20 * sq * (1 - back)); s.body({ lean: 5 * down * (1 - up) - 3 * up * (1 - back), high: -.03 * sq * (1 - back) });
+    const chest = s.at(.2, .52), p = s.from.clone().setY(V.tall * .5).lerp(chest, up); for (const d of ['L', 'R'] as const) { const o = s.at(0, 0, d === 'L' ? .12 - .07 * sq : -.12 + .07 * sq).sub(s.at(0, 0)); rig.reach(d, p.clone().add(o), slow(t, .02, .17) * (1 - back)); } s.flail(.18, .56); s.carry(p, slow(t, .16, .22), -.2 * up, .3 * sin(t * 44) * (1 - sq)); const c = 1 - .35 * sq - .62 * hold; s.hold.s.set(max(.02, c), max(.02, 1 - .15 * sq - .8 * hold), max(.02, c));
+    s.cue(.18, () => s.snd('wet', .9, .6)); s.cue(.3, () => s.snd('growl', .9, .6)); s.cue(.6, () => { gore(s, chest, 1.4); s.v.smoke('splash', chest, { size: 3.4, grow: 1.4, life: .9, color: '#6fb0a4', heat: s.hue.c, power: .6 }); s.v.quake(.35); s.snd('kill', .9, .6); s.snd('wave', .6, 1.2); }); void K;
+  },
+  // Lifts it by the throat. The dark climbs over it, and the hand closes on nothing.
+  Haunter(s) {
+    const { t, rig, V, K } = s, down = slow(t, 0, .16), up = slow(t, .2, .46), eat = clamp((t - .4) / .24), shut = hit(t, .58, .64), back = slow(t, .74, 1); bow(rig, 34 * down * (1 - up) - 6 * up * (1 - back), -12 * up * (1 - back), 10 * down * (1 - up) + 24 * up * (1 - back)); const p = s.from.clone().setY(V.tall * .75).lerp(s.at(.34, .74, -.1), up); rig.reach('R', p, slow(t, .02, .16) * (1 - back)); rig.reach('L', s.at(.06, .3, .34), .6 * up * (1 - back));
+    s.flail(.16, .5); s.carry(p.clone().sub(v3(0, V.tall * .28, 0)), slow(t, .15, .21), -.15 * up, .18 * sin(t * 38) * (1 - eat)); V.m?.fade(eat * .99, '#6a7bff'); s.hold.s.setScalar(1 - .5 * shut); if (t > .24 && t < .64 && Math.random() < s.dt * 46) s.v.smoke('ink', p.clone().add(v3((Math.random() - .5) * .8, -V.tall * Math.random() * .7, (Math.random() - .5) * .8)), { size: 1.3, grow: 1.7, life: .8, color: '#04050f', alpha: .9, rise: .5, heat: s.hue.c, power: .7, turn: Math.random() * 6 });
+    s.cue(.15, () => s.snd('hiss', .9, .6)); s.cue(.26, () => { s.snd('whisper', 1, .6); s.v.ground('void', s.from.clone().setY(.1), 3, s.hue.c, 2); }); s.cue(.64, () => { s.v.smoke('ink', p, { size: 4, grow: 1.7, life: 1.1, color: s.hue.dark, heat: s.hue.c, power: 2.4 }); s.v.gather(p, s.hue.c, 2.4, .3, 50); s.v.ripple(p, 5, -.8); s.snd('curse', .8, .7); }); void K;
+  },
+  // Head down, horn in, up and over: tossed high, and the forefeet are waiting where it lands.
+  GnophKeh(s) {
+    const { t, rig, V } = s, low = slow(t, 0, .16), toss = pop(t, .18, .32), rear = slow(t, .34, .5), stomp = hit(t, .5, .58), back = slow(t, .76, 1); bow(rig, 46 * low * (1 - toss) - 26 * max(toss * (1 - rear), rear) * (1 - stomp) + 44 * stomp * (1 - back), 0, 30 * low * (1 - toss) - 26 * toss * (1 - rear)); s.body({ lean: 12 * low * (1 - toss) - 10 * rear * (1 - stomp) + 14 * stomp * (1 - back), y: .05 * rear * (1 - stomp), f: .08 * low * (1 - back) });
+    for (const d of ['L', 'R'] as const) { const q = d === 'L' ? .1 : -.1; rig.reach(d, s.at(.2, .95, q).lerp(s.from.clone().setY(.4).add(s.at(0, 0, q * .6).sub(s.at(0, 0))), stomp), rear * (1 - back)); } const q = clamp((t - .2) / .36), h = 4 * q * (1 - q) * (s.K.tall * .75); s.hold.k = t > .16 ? 1 : 0; s.hold.p.copy(s.from).setY(max(0, h)); s.hold.r.set(q < 1 ? -q * 7 : -1.5, V.ang, .6 * q); if (t > .575) { s.hold.s.set(1.25, .5, 1.25); s.hold.p.setY(.2); } s.flail(.18, .5);
+    s.cue(.06, () => s.snd('troll', .9, .8)); s.cue(.19, () => { gore(s, s.from.clone().setY(V.tall * .6), .8); s.snd('stab', 1, .8); }); s.cue(.36, () => s.snd('whoosh', .7, .7)); s.cue(.578, () => { thump(s, s.from, 4.2); gore(s, s.from.clone().setY(.6), 1.5); s.snd('slam', 1, .75); });
+  },
+  // Falls on it and closes. Something struggles inside for a while.
+  Dweller(s) { wave(s, 1.05); },
 };
-LEFT.FlyingPolyp = true;
+LEFT.FlyingPolyp = LEFT.GnophKeh = true;
 function wave(s: Stage, much: number) {
   const { t, rig, V, K } = s, rear = pop(t, 0, .36), fall = hit(t, .4, .52), chew = slow(t, .5, .56) * (1 - slow(t, .74, .86)), back = slow(t, .8, 1), b = sin(t * 46) * chew; bow(rig, (-34 * rear * (1 - fall) + 46 * fall * (1 - back)) * much, 9 * b, (-14 * rear * (1 - fall) + 20 * fall * (1 - back)) * much); s.body({ lean: (-13 * rear * (1 - fall) + 24 * fall * (1 - back)) * much, high: .13 * rear * (1 - fall) - .16 * fall * (1 - back) + .05 * b, wide: -.05 * rear * (1 - fall) + .13 * fall * (1 - back) - .04 * b, f: .2 * fall * (1 - back), roll: 3 * b });
   const cower = slow(t, .1, .36), in_ = slow(t, .47, .62); s.hold.k = 1; s.hold.p.copy(s.from).lerp(s.at(.12, .12), in_); s.hold.r.set(-.35 * cower + 1.4 * in_, V.ang, .4 * b); const c = 1 - .85 * in_; s.hold.s.set(c, (1 - .1 * cower) * c, c); s.flail(.08, .5);

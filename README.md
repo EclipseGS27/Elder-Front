@@ -13,7 +13,7 @@ Then open the address it prints. PC with mouse and keyboard.
 Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-Front/ once GitHub Pages is on (Settings > Pages > Source: GitHub Actions).
 
 ## What is in it
-- Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 6 creatures, 9 buildings, 6 Spellbooks, 3 Omens and its own way to build.
+- Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 7 creatures, one of them a Great Old servant, 9 buildings, 6 Spellbooks, 12 pieces of Forbidden Lore, 3 Omens and its own way to build.
 - Two maps: Drowned Harbour (2 players) and Black Coast (4 players). Duel, free-for-all, two sides, siege.
 - Computer players at three levels.
 - Not in it yet: online play, Graphics levels, saved matches.
@@ -30,10 +30,20 @@ Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-F
 - **Finishers**: a big creature kills a weakened small one in its own hand-made way. It can be hurt while it does, and an order, a stun or a heavy blow makes it let go.
 - **Standing orders**: a building can keep summoning one creature and send it somewhere. It waits when Power is low.
 
+- **Dread**: gods, giants and many deaths frighten small creatures. A broken nerve hits half as hard. High Priests calm those near, and can kill an Acolyte (I) to steady everyone and make them strike faster.
+
+## Lore, giants, Gates
+- **Forbidden Lore (L)**: comes slowly, from Gates and from every death on both sides; a leader's kills teach less. Three branches of four secrets, and in each middle pair one closes the other. What is learned shows on the creatures.
+- **Great Old servants**: Father Dagon, the Haunter of the Dark, the Gnoph-Keh, the Dweller of Hali. One at a time, from two Spellbooks.
+- **Waking early (O)**: an Awakening can be ended from half time. The god rises weaker and may fall asleep for good every ten seconds; Doom wakes it further.
+- **Gate posts (P)**: two levels of walls, sight and a little Power. Heal and summon there.
+- **The land**: rich Gates, barricades to break, watching idols, fog banks.
+- **Warnings**: an Awakening darkens the sky, rings a bell and raises a pillar over the Altar. A great Omen shows its mark for 3.5 seconds first.
+
 Omens grow stronger with the Spellbooks of their line, and once more when the god wakes.
 
 ## Keys
-WASD or the screen edge moves the camera. F attack-move, J stop, H hold, K run home, the wheel goes from one creature to the whole map, Shift-click a summon card to keep it coming, Q trick, Y power, E hide or walk, U upgrade, T surface, R awaken, G Spellbooks, 0 whole army, F1 to F3 Omens. The full list is in the game under How to play.
+WASD or the screen edge moves the camera. F attack-move, J stop, H hold, K run home, the wheel goes from one creature to the whole map, Shift-click a summon card to keep it coming, Q trick, Y power, E hide or walk, U upgrade, T surface, R awaken, G Spellbooks, L Lore, P Gate post, O wake early, I steady, 0 whole army, F1 to F3 Omens. The full list is in the game under How to play.
 
 ## Layout
 | Where | What |
@@ -41,6 +51,8 @@ WASD or the screen edge moves the camera. F attack-move, J stop, H hold, K run h
 | `src/sim/data.ts` | Every number: creatures, buildings, Spellbooks, Omens, rules. Tune here. |
 | `src/sim/sim.ts` | The whole match, 20 steps a second. Takes commands, gives events. |
 | `src/sim/ways.ts` | What makes each faction play differently: tide, reserve, cells, pilgrims, ripening, applause, Acts |
+| `src/sim/lore.ts` | Forbidden Lore: what each piece costs and does |
+| `src/sim/giants.ts` | Waking early, Gate posts, dread |
 | `src/sim/tricks.ts`, `omens.ts` | Creature abilities and map powers |
 | `src/sim/bot.ts` | Computer players. They send the same commands a person does. |
 | `src/sim/map.ts`, `path.ts` | Maps and finding the way |
@@ -49,7 +61,8 @@ WASD or the screen edge moves the camera. F attack-move, J stop, H hold, K run h
 | `tools/ui.py` | Makes each faction's own frames and the mouse pointers from the painted art |
 | `client/view.ts` | Puts the match on screen |
 | `client/table.ts` | The war table: the sea chart and the painted marks you see from high up |
-| `client/finish.ts` | Hand-made finishers for the ten big creatures, posed over the living body |
+| `client/finish.ts` | Hand-made finishers for the big creatures, posed over the living body |
+| `client/gear.ts` | What Lore grows on bodies, buildings and Gates; Gate posts and barricades |
 | `client/walk.ts` | Hand-made walks for every creature |
 | `client/builds.ts` | Loads the building models, with simple stand-ins for any not made yet |
 | `client/ground.ts` | Terrain, roads, cliffs, water, plants, corruption, fog of war |

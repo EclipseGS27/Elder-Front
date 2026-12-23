@@ -2,6 +2,7 @@
 // The rules they share live in sim.ts. Same promises here: no clock, no Math.random, nothing browsers disagree about.
 import { BUILDS, GOD, LEVEL, OMENS, ROMAN, RULES, STEP, UNITS, type BuildKind, type UnitType } from './data';
 import { S2, T, dist, type Build, type Gate, type Sim, type Unit } from './sim';
+import { postAt } from './giants';
 
 /** A creature of Great Cthulhu waiting under the water. It is ready once at reaches time. */
 export interface Brew { id: number; t: UnitType; at: number; time: number; by: number }
@@ -10,7 +11,7 @@ const near2 = (a: { x: number; y: number }, x: number, y: number, r: number) => 
 // ------------------------------------------------------------------ the tide
 /** Seconds until the tide turns. */
 export const tideTurn = (s: Sim) => { const c = (s.tick / T) % RULES.tideEvery, low = RULES.tideEvery - RULES.tideHigh; return c < low ? low - c : RULES.tideEvery - c; };
-export const tideHigh = (s: Sim) => s.tides && (s.tick / T) % RULES.tideEvery >= RULES.tideEvery - RULES.tideHigh;
+export const tideHigh = (s: Sim) => s.tides && (s.swell > s.tick || (s.tick / T) % RULES.tideEvery >= RULES.tideEvery - RULES.tideHigh);
 /** The land that goes under at high tide. */
 export function shallows(w: number, h: number, land: Uint8Array): Uint8Array {
   const out = new Uint8Array(w * h), R = RULES.shallows; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (land[y * w + x] !== 1) continue; if (x > 0 && x < w - 1 && y > 0 && y < h - 1 && land[y * w + x - 1] === 1 && land[y * w + x + 1] === 1 && land[(y - 1) * w + x] === 1 && land[(y + 1) * w + x] === 1) continue;
@@ -25,7 +26,7 @@ export function gatePay(s: Sim, g: Gate): number { if (g.o < 0) return 0; const 
 export const ripeness = (s: Sim, g: Gate) => (g.o >= 0 && s.players[g.o].f === 'BG' && g.done >= 1 ? (gatePay(s, g) - RULES.ripeFrom) / (RULES.ripeTo - RULES.ripeFrom) : 0);
 export const cellOf = (s: Sim, g: Gate): Unit | null => { const c = g.cell ? s.ents.get(g.cell) : null; return c?.e === 'u' && c.hp > 0 ? c : null; };
 export function earn(s: Sim, g: Gate): number {
-  let k = Math.min(RULES.chanters, g.count) / RULES.chanters * gatePay(s, g) * RULES.rich; if (g.wet && s.has(g.o, 'YhaNthlei')) k += 1; if (s.players.some((q, i) => q.alive && !s.ally(i, g.o) && s.has(i, 'Ghroth'))) k *= .85;
+  let k = Math.min(RULES.chanters, g.count) / RULES.chanters * gatePay(s, g) * RULES.rich * (s.map.sites[g.site].rich ? RULES.richGate : 1) + RULES.postPay[g.post] * Math.min(RULES.chanters, g.count) / RULES.chanters; if (g.wet && s.has(g.o, 'YhaNthlei')) k += 1; if (s.players.some((q, i) => q.alive && !s.ally(i, g.o) && s.has(i, 'Ghroth'))) k *= .85;
   const c = cellOf(s, g); if (!c) g.cell = 0; else if (!s.ally(c.o, g.o)) { const n = Math.min(k, RULES.cellSteal); k -= n; s.players[c.o].power += n / T; } return k;
 }
 /** An Acolyte of the Crawling Chaos gives itself up beside an enemy Gate. */
@@ -73,7 +74,7 @@ export const reserveSup = (s: Sim, o: number) => s.players[o].deep.reduce((n, d)
 export const waiting = (s: Sim, o: number) => s.players[o].deep.filter((d) => d.time > 0 && d.at >= d.time);
 /** Where Great Cthulhu's reserve may come up. */
 export function canSurface(s: Sim, o: number, x: number, y: number): boolean {
-  if (s.shut(x, y)) return false; if (s.builds.some((b) => b.o === o && (b.k === 'heart' || b.k === 'signature') && b.done >= 1 && !b.walk && near2(b, x, y, 11))) return true;
+  if (s.shut(x, y)) return false; if (s.builds.some((b) => b.o === o && (b.k === 'heart' || b.k === 'signature') && b.done >= 1 && !b.walk && near2(b, x, y, 11)) || s.units.some((u) => u.t === 'Dagon' && u.o === o && !u.copy && near2(u, x, y, 9)) || s.gates.some((g) => g.o === o && g.done >= 1 && (g.post > 0 || (g.wet && s.knows(o, 'gDoors'))) && near2(g, x, y, 9))) return true;
   if (s.landAt(x, y) !== 1 && !shoal(s, x, y)) return false; return s.stainAt(x, y) === o || (s.high && s.lit(o, x, y));
 }
 export function whySurface(s: Sim, o: number): string { const p = s.players[o]; return p.boil ? 'The water is already boiling' : !waiting(s, o).length ? 'Nothing is ready below' : ''; }
@@ -92,8 +93,9 @@ export function standing(s: Sim, b: Build) {
   if (p.f === 'GC' && t !== 'Acolyte') { if (p.deep.some((d) => !d.by && !d.time)) return; s.brew(o, t); return; } if (s.circles.some((c) => c.home === b.id)) return; const at = beside(s, b); if (at) s.call(o, t, at[0], at[1], b.id);
 }
 /** One order, and every Den or Pit old enough hatches one. */
-export function hatch(s: Sim, o: number, t: UnitType) {
-  for (const b of s.builds.filter((b) => b.o === o && able(s, b, t))) { const lined = s.circles.filter((c) => c.home === b.id); if (lined.length > 2 || s.whyUnit(o, t)) continue; const at = beside(s, b, lined.length); if (at) s.call(o, t, at[0], at[1], b.id); }
+export function hatch(s: Sim, o: number, t: UnitType, x = -1, y = -1) {
+  const post = postAt(s, o, x, y); let there = !!post && s.canCircle(o, x, y);
+  for (const b of s.builds.filter((b) => b.o === o && able(s, b, t))) { const lined = s.circles.filter((c) => c.home === b.id); if (lined.length > 2 || s.whyUnit(o, t)) continue; const at: [number, number] | null = there ? [x, y] : beside(s, b, lined.length); there = false; if (at) s.call(o, t, at[0], at[1], b.id); }
 }
 
 // ------------------------------------------------------------------ building
@@ -118,8 +120,8 @@ export function mend(s: Sim, u: Unit): number {
 }
 export function everySecond(s: Sim) {
   for (const u of [...s.units]) { if (u.hp <= 0) continue; if (u.t === 'HighPriest' && u.o >= 0 && s.players[u.o].f === 'CC') spy(s, u);
-    if (u.crumble) { if (s.units.some((k) => k.o === u.o && k.t === 'KingInYellow' && k.hp > 0 && near2(k, u.x, u.y, RULES.crumbleR)) || s.builds.some((b) => b.o === u.o && b.k === 'signature' && b.done >= 1 && near2(b, u.x, u.y, RULES.crumbleR))) u.crumble = s.tick + RULES.crumble * T; else if (u.crumble <= s.tick) { s.ents.delete(u.id); u.hp = 0; s.ev.push({ k: 'gone', id: u.id, x: u.x, y: u.y, o: u.o, t: 'crumble' }); } }
-    if (u.t === 'Nyarlathotep' && !u.copy && u.o >= 0) { const max = UNITS.Nyarlathotep.hp * strength(s, u); if (max !== u.max) { u.hp *= max / u.max; u.max = max; } } }
+    if (u.crumble) { if (u.brood !== 4 && (s.units.some((k) => k.o === u.o && k.t === 'KingInYellow' && k.hp > 0 && near2(k, u.x, u.y, RULES.crumbleR)) || s.builds.some((b) => b.o === u.o && b.k === 'signature' && b.done >= 1 && near2(b, u.x, u.y, RULES.crumbleR)))) u.crumble = s.tick + RULES.crumble * T; else if (u.crumble <= s.tick) { s.ents.delete(u.id); u.hp = 0; s.ev.push({ k: 'gone', id: u.id, x: u.x, y: u.y, o: u.o, t: 'crumble' }); } }
+ }
   for (const b of s.builds) if (b.done >= 1 && s.players[b.o].f === 'BG') { const max = BUILDS[b.k].hp * (1 + Math.min(.6, agedFor(s, b) / 600)); if (max > b.max) { b.hp += max - b.max; b.max = max; } }
 }
 export function everyStep(s: Sim) {

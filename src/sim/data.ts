@@ -2,9 +2,9 @@
 export type Faction = 'GC' | 'CC' | 'BG' | 'YS';
 export const FACTIONS: Record<Faction, { name: string; color: string; tag: string; blurb: string; build: string }> = {
   GC: { name: 'Great Cthulhu', color: '#1fd68c', tag: 'The tide comes in', blurb: 'Strikes with the tide. Every two minutes the water rises: Gates pay double, and a hidden army surfaces all at once.', build: 'The Heart prepares a building, then you place it finished on your corruption, on land or water. It can hold two ready. There is only one Heart.' },
-  CC: { name: 'Crawling Chaos', color: '#4a6bff', tag: 'You never saw them arrive', blurb: 'Hidden cells feed on enemy Gates. Pilgrims carry buildings anywhere, and flyers strike where nobody is looking. It cannot hold a line.', build: 'A pilgrim leaves the Heart, walks to any place you have explored and unfolds the building there. Kill the pilgrim and it is lost. Costs a fifth more. Stays hidden.' },
-  BG: { name: 'Black Goat', color: '#ff3a26', tag: 'Leave it alone and it wins', blurb: 'Everything ripens with age. Gates pay more, Dens advance for free, and one order hatches a monster at every Den. The first minutes are its weakest.', build: 'Plant as many seeds as you can afford on your corruption, with no queue. They cost a tenth less, grow slowly and spread corruption.' },
-  YS: { name: 'Yellow Sign', color: '#ffb21a', tag: 'Every death is applause', blurb: 'Every death it watches pays Power, whoever did the killing. Corpses rise for free. It never heals, and it starves on a quiet map.', build: 'Place a building, then Acolytes chant it up. More voices are faster. Any finished building can get up and walk.' },
+  CC: { name: 'Crawling Chaos', color: '#4a6bff', tag: 'You never saw them arrive', blurb: 'Hidden cells feed on enemy Gates. Pilgrims carry buildings anywhere, and flyers strike where nobody is looking. Never where you left it.', build: 'A pilgrim leaves the Heart, walks to any place you have explored and unfolds the building there. Kill the pilgrim and it is lost. Costs a fifth more. Stays hidden.' },
+  BG: { name: 'Black Goat', color: '#ff3a26', tag: 'Leave it alone and it wins', blurb: 'Everything ripens with age. Gates pay more, Dens advance for free, and one order hatches a monster at every Den. Stronger with every minute it lives.', build: 'Plant as many seeds as you can afford on your corruption, with no queue. They cost a tenth less, grow slowly and spread corruption.' },
+  YS: { name: 'Yellow Sign', color: '#ffb21a', tag: 'Every death is applause', blurb: 'Every death it watches pays Power, whoever did the killing. Corpses rise for free, so its army comes back instead of healing. The bloodier the map, the richer it gets.', build: 'Place a building, then Acolytes chant it up. More voices are faster. Any finished building can get up and walk.' },
 };
 export const FACTION_IDS = Object.keys(FACTIONS) as Faction[];
 
@@ -12,13 +12,14 @@ export type UnitType =
   | 'Acolyte' | 'HighPriest' | 'DeepOne' | 'Shoggoth' | 'Starspawn' | 'Cthulhu'
   | 'Nightgaunt' | 'FlyingPolyp' | 'HuntingHorror' | 'Nyarlathotep'
   | 'Ghoul' | 'Fungi' | 'DarkYoung' | 'ShubNiggurath'
-  | 'Undead' | 'Byakhee' | 'KingInYellow' | 'Hastur' | 'Cell' | 'Pilgrim';
+  | 'Undead' | 'Byakhee' | 'KingInYellow' | 'Hastur' | 'Cell' | 'Pilgrim'
+  | 'Dagon' | 'Haunter' | 'GnophKeh' | 'Dweller';
 export type BuildKind = 'heart' | 'shrine' | 'den' | 'pit' | 'reliquary' | 'signature' | 'altar' | 'ward' | 'eye';
 
 export interface UnitDef {
   name: string; from: BuildKind; cost: number; sup: number; hp: number; dps: number; range: number;
   /** Seconds between blows, and from the start of a blow to its landing. */ period: number; wind: number;
-  splash?: number; speed: number; r: number; sight: number; fly?: boolean; swim?: boolean; air?: boolean; small?: boolean; god?: boolean; worker?: boolean; /** Neither fights nor guards. */ meek?: boolean;
+  splash?: number; speed: number; r: number; sight: number; fly?: boolean; swim?: boolean; air?: boolean; small?: boolean; god?: boolean; /** A Great Old servant: one at a time, and small creatures fear it. */ giant?: boolean; worker?: boolean; /** Neither fights nor guards. */ meek?: boolean;
   /** Metres tall on screen. */ tall: number; time: number; about: string;
 }
 const U = (name: string, from: BuildKind, cost: number, sup: number, hp: number, dps: number, speed: number, r: number, tall: number, time: number, o: Partial<UnitDef>, about: string): UnitDef =>
@@ -42,6 +43,10 @@ export const UNITS: Record<UnitType, UnitDef> = {
   Byakhee: U('Byakhee', 'pit', 85, 3, 260, 28, 7, .75, 3.1, 4, { fly: true, air: true, period: 1.5, wind: .8 }, 'Winged raider that can carry the dead.'),
   KingInYellow: U('The King in Yellow', 'signature', 250, 8, 1100, 38, 3.4, .95, 5.2, 14, { air: true, range: 5, period: 2, wind: 1 }, 'Your herald. One at a time. Spoils the land itself.'),
   Hastur: U('Hastur', 'altar', 600, 12, 3200, 140, 2.8, 2.4, 10.5, 0, { splash: 4, range: 2.5, period: 2.4, wind: 1, god: true, sight: 22, air: true }, 'He Who Is Not to Be Named. Hits harder for every three deaths you have watched.'),
+  Dagon: U('Father Dagon', 'pit', 500, 10, 2100, 72, 2.7, 1.9, 7.6, 22, { splash: 3, range: 1.6, period: 2.2, wind: .85, giant: true, swim: true, air: true, sight: 18 }, 'The sea walks with him. The ground round him is water, and your reserve can surface beside him.'),
+  Haunter: U('The Haunter of the Dark', 'pit', 480, 10, 1550, 80, 3.6, 1.6, 8, 22, { splash: 2, range: 2, period: 2.2, wind: 1.1, giant: true, air: true, sight: 18 }, 'Night walks with it. Enemy buildings near it stop working, and your creatures near it cannot be seen from afar.'),
+  GnophKeh: U('Gnoph-Keh', 'pit', 440, 10, 1500, 66, 3.3, 1.8, 6.4, 22, { splash: 2.4, range: 1.2, period: 2, wind: .8, giant: true, sight: 18 }, 'Tramples small creatures under its feet. It never stops growing: by age, and faster when it eats the dead.'),
+  Dweller: U('The Dweller of Hali', 'pit', 360, 10, 1700, 62, 2.5, 1.8, 6.6, 20, { splash: 3, range: 1.6, period: 2.1, wind: .8, giant: true, air: true, sight: 18 }, 'Swallows the dead to heal, and keeps up to ten inside. If it falls, they all climb out.'),
   Cell: U('Cell', 'shrine', 75, 0, 60, 0, 0, .5, 2, 0, { small: true, meek: true, sight: 9 }, 'A hidden cultist that feeds on the Gate beside it. Only an Eye can find it.'),
   Pilgrim: U('Pilgrim', 'heart', 0, 0, 110, 0, 3.6, .5, 2, 0, { small: true, meek: true, sight: 9 }, 'Carries a building. It looks like any Acolyte.'),
 };
@@ -49,19 +54,26 @@ export const UNITS: Record<UnitType, UnitDef> = {
 export const ROLE: Record<UnitType, string> = {
   Acolyte: 'Makes your Power', HighPriest: 'Casts from behind the line', DeepOne: 'Swarms the shore', Shoggoth: 'Holds the line', Starspawn: 'Breaks big creatures', Cthulhu: 'Ends the battle',
   Nightgaunt: 'Hunts cultists', FlyingPolyp: 'Shells crowds from the air', HuntingHorror: 'Strikes and is gone', Nyarlathotep: 'Appears where it hurts', Ghoul: 'Floods the field', Fungi: 'Slows and shoots', DarkYoung: 'Holds the line', ShubNiggurath: 'Never stops breeding',
-  Undead: 'Holds the line and never runs', Byakhee: 'Hunts priests and drops the dead', KingInYellow: 'Leads and spoils the land', Hastur: 'Scatters armies', Cell: 'Steals and watches', Pilgrim: 'Carries a building',
+  Undead: 'Holds the line and never runs', Byakhee: 'Hunts priests and drops the dead', KingInYellow: 'Leads and spoils the land', Hastur: 'Scatters armies', Dagon: 'Brings the sea with him', Haunter: 'Brings the night with it', GnophKeh: 'Tramples and grows', Dweller: 'Swallows the dead', Cell: 'Steals and watches', Pilgrim: 'Carries a building',
 };
 /** The big creatures' finishers: how long each takes, and when the victim dies in it (0 to 1). */
 export const FINISH: Partial<Record<UnitType, { time: number; at: number }>> = {
   Cthulhu: { time: 2.6, at: .74 }, Starspawn: { time: 1.7, at: .6 }, Shoggoth: { time: 1.9, at: .62 }, Nyarlathotep: { time: 2, at: .62 }, HuntingHorror: { time: 1.7, at: .7 }, FlyingPolyp: { time: 1.9, at: .72 },
   ShubNiggurath: { time: 2.3, at: .64 }, DarkYoung: { time: 2, at: .62 }, Hastur: { time: 2.2, at: .66 }, KingInYellow: { time: 2, at: .66 },
+  Dagon: { time: 2, at: .6 }, Haunter: { time: 2.1, at: .64 }, GnophKeh: { time: 1.8, at: .58 }, Dweller: { time: 2.1, at: .6 },
 };
 export const ROSTER: Record<Faction, UnitType[]> = {
-  GC: ['Acolyte', 'HighPriest', 'DeepOne', 'Shoggoth', 'Starspawn', 'Cthulhu'], CC: ['Acolyte', 'HighPriest', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Nyarlathotep'],
-  BG: ['Acolyte', 'HighPriest', 'Ghoul', 'Fungi', 'DarkYoung', 'ShubNiggurath'], YS: ['Acolyte', 'HighPriest', 'Undead', 'Byakhee', 'KingInYellow', 'Hastur'],
+  GC: ['Acolyte', 'HighPriest', 'DeepOne', 'Shoggoth', 'Starspawn', 'Dagon', 'Cthulhu'], CC: ['Acolyte', 'HighPriest', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Haunter', 'Nyarlathotep'],
+  BG: ['Acolyte', 'HighPriest', 'Ghoul', 'Fungi', 'DarkYoung', 'GnophKeh', 'ShubNiggurath'], YS: ['Acolyte', 'HighPriest', 'Undead', 'Byakhee', 'KingInYellow', 'Dweller', 'Hastur'],
 };
+/** The one giant of each faction. */
+export const GIANT: Record<Faction, UnitType> = { GC: 'Dagon', CC: 'Haunter', BG: 'GnophKeh', YS: 'Dweller' };
 export const GOD: Record<Faction, UnitType> = { GC: 'Cthulhu', CC: 'Nyarlathotep', BG: 'ShubNiggurath', YS: 'Hastur' };
-export const modelOf = (t: UnitType, f: Faction) => (t === 'Cell' || t === 'Pilgrim' ? 'CC-Acolyte' : t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : t);
+/** Whose model a creature wears, and the colour it is dyed. */
+export const BODY: Partial<Record<UnitType, string>> = { Dagon: 'Abomination', Haunter: 'Ithaqua', GnophKeh: 'GnophKeh', Dweller: 'FormlessSpawn' };
+export const modelOf = (t: UnitType, f: Faction) => (t === 'Cell' || t === 'Pilgrim' ? 'CC-Acolyte'  : t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : BODY[t] ?? t);
+/** The picture on its card. */
+export const faceOf = (t: UnitType, f: Faction) => (BODY[t] ? t : modelOf(t, f));
 
 export interface BuildDef { name: string; cost: number; hp: number; size: number; tall: number; time: number; needs?: BuildKind; line: 'base' | 'guard'; sight: number; about: string }
 export const BUILDS: Record<BuildKind, BuildDef> = {
@@ -99,6 +111,12 @@ export const RULES = {
   /** A finisher needs a small enemy this weak, breaks on a blow worth this share of the killer's health, and is ready again after this many seconds. */ finAt: .4, finBreak: .04, finEvery: 9,
   /** A standing order leaves this much Power for the player. */ standing: 60,
   depthR: 25, reserve: 24, boil: 3, crumble: 90, crumbleR: 18, unfold: 8, pilgrims: 3, theft: 15, theftR: 9, fed: 45, actOff: 5,
+  /** Your giant needs this many Spellbooks. */ giantBooks: 2,
+  /** Waking a god early: the least share of the rite, how often it may fall asleep again, how likely (times how sleepy it is), and how much a point of Doom wakes it. */ early: .5, dozeEvery: 10, dozeRisk: .3, dozeDoom: .035,
+  /** Lore: a slow drip, what each Gate adds, and what a death pays its killer and its owner for each supply. A leader's kills pay less: they are divided by 1 + earned / loreFade. */ loreDrip: .0085, loreGate: .0024, loreKill: .11, loreLoss: .055, loreFade: 12,
+  /** Gate posts, by level: health, sight, extra Power, healing a second, and how near counts. */ postHp: [1, 1.7, 2.6], postSight: [18, 26, 34], postPay: [0, .35, .8], postHeal: [0, .015, .03], postR: 9, postCost: [150, 280], postTime: [18, 28],
+  /** Dread, 0 to 100. How fast it grows near a god and a giant, what a death nearby adds, and how it fades. */ dreadGod: 11, dreadGiant: 7, dreadDeath: 6, dreadFade: 4, dreadPriest: 12, dreadR: 14, calm: 35, broken: .5, steadyFor: 10, zeal: .6,
+  /** A rich Gate pays this much more. */ richGate: 1.5, /** A barricade. */ wallHp: 700, /** Seconds of warning before a great Omen lands. */ omenWarn: 3.5,
 };
 /** What each step of advancing costs and how long it takes: Depths, single upgrades, the ages of a Den, and Acts. */
 export const STEP: Record<Faction, { name: string; cost: [number, number]; time: [number, number] }> = {
@@ -107,7 +125,7 @@ export const STEP: Record<Faction, { name: string; cost: [number, number]; time:
 export const ROMAN = ['', 'I', 'II', 'III'];
 /** The least level a creature or a building needs. */
 export const LEVEL: Record<Faction, Partial<Record<UnitType | BuildKind, number>>> = {
-  GC: { Shoggoth: 2, Starspawn: 3, pit: 2, altar: 3 }, CC: { HuntingHorror: 2, altar: 3 }, BG: { Fungi: 2, DarkYoung: 3, pit: 2 }, YS: { pit: 2, signature: 2, altar: 3 },
+  GC: { Shoggoth: 2, Starspawn: 3, Dagon: 3, pit: 2, altar: 3 }, CC: { HuntingHorror: 2, Haunter: 3, altar: 3 }, BG: { Fungi: 2, DarkYoung: 3, GnophKeh: 3, pit: 2 }, YS: { pit: 2, signature: 2, Dweller: 2, altar: 3 },
 };
 export const ritualBooks = (f: Faction) => (f === 'CC' ? 3 : 4);
 export const ritualTime = (f: Faction) => (f === 'BG' ? 120 : 90);

@@ -7,7 +7,7 @@ import { BUILDS, FACTIONS, type BuildKind, type Faction } from '../src/sim/data'
 import { fogged } from './ground';
 
 type P3 = [number, number, number];
-class Kit {
+export class Kit {
   matte: THREE.BufferGeometry[] = []; glow: THREE.BufferGeometry[] = []; private n = 1;
   rnd() { this.n = (this.n * 16807) % 2147483647; return this.n / 2147483647; }
   put(g: THREE.BufferGeometry, col: string, at: P3, rot: P3 = [0, 0, 0], lit = false) {

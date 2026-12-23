@@ -70,3 +70,4 @@ All recorded or designed library sounds, none generated. Peak-normalised to -2 d
 | wet | 6bde2f07-af21-47df-83e7-f049e33bf499 | Impact, Slap, Drops, Wet 11 | 0.08-0.78 s |
 | whoosh | 689b1489-8811-4963-a9af-28187d5c7486 | Whoosh, Deep, Low, Cinematic | 0.5-1.8 s |
 | wind | 7c3d2edb-e5eb-4e25-99cb-fbebdc0b2244 | Wind Gust, Howling, Whistling, Polar | 10.9-13.9 s |
+| bell | Freesound [479985](https://freesound.org/people/craigsmith/sounds/479985/) by craigsmith, CC0 | R04-59-Short Bell Tolls | 0.62-5.22 s, 11 dB louder |
