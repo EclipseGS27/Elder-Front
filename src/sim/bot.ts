@@ -22,6 +22,8 @@ export function think(s: Sim, p: number) {
   const seen = s.units.filter((u) => !s.ally(u.o, p) && s.sees(p, u) && u.hp > 0 && !u.away), order = (us: Unit[], o: Parameters<typeof s.give>[1]) => { if (us.length) s.send({ p, c: 'order', u: us.map((u) => u.id), o }); };
   const altar = builds.find((b) => b.k === 'altar'), ritual = altar && altar.ritual > 0;
 
+  if (me.dream && sec >= 14) s.send({ p, c: 'dream', i: Math.min(2, Math.floor(s.rnd() * 3)) });
+
   // ---- cultists: chant, claim, raise buildings, hide from raids
   const count = new Map<number, number>(); for (const u of workers) if (u.ord.id && (u.ord.k === 'chant' || u.ord.k === 'claim')) count.set(u.ord.id, (count.get(u.ord.id) ?? 0) + 1);
   const danger = (x: number, y: number, r: number) => seen.filter((u) => u.t !== 'Acolyte' && !UNITS[u.t].meek && Math.sqrt((u.x - x) ** 2 + (u.y - y) ** 2) < r);

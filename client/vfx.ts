@@ -50,15 +50,15 @@ function smokeMaterial() {
   const load = new THREE.TextureLoader(), maps = Object.fromEntries(BOOKS.map((b) => { const t = load.load(`./fx/${b}.webp`); t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = false; t.generateMipmaps = true; return ['b' + BOOKS.indexOf(b), { value: t }]; }));
   return new THREE.ShaderMaterial({
     uniforms: { ...maps, now, key: { value: new THREE.Color(1.15, 1.05, .92) }, cool: { value: new THREE.Color(.32, .44, .6) } },
-    vertexShader: `attribute vec4 p0, p1, p2, p3, p4, p5; uniform float now; varying vec2 u; varying float k, high; varying vec4 tint, hot; flat varying int book; flat varying float seed;
+    vertexShader: `attribute vec4 p0, p1, p2, p3, p4, p5; uniform float now; varying vec2 u; varying float k, high, big; varying vec4 tint, hot; flat varying int book; flat varying float seed;
       void main(){ float t = now - p0.w; k = t/p1.w; if (k < 0. || k >= 1.) { gl_Position = vec4(2.); return; }
         vec3 c = p0.xyz + p1.xyz*(1. - exp(-p5.x*t))/p5.x + vec3(0., .5*p5.y*t*t, 0.); float s = mix(p2.x, p2.y, 1. - pow(1. - k, 2.2)), a = p2.z + p5.z*t; vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a))*position.xy*s;
         vec4 mv = viewMatrix*vec4(c, 1.); mv.xy += q; mv.z += s*.42; u = vec2(p5.w > 0. ? uv.x : 1. - uv.x, uv.y); book = int(p2.w + .5); tint = p3; hot = p4; seed = fract(p0.w*7.3 + p0.x);
-        vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); high = c.y + q.y*up.y; gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform sampler2D b0, b1, b2, b3, b4; uniform vec3 key, cool; varying vec2 u; varying float k, high; varying vec4 tint, hot; flat varying int book; flat varying float seed;
+        vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); high = c.y + q.y*up.y; big = s; gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform sampler2D b0, b1, b2, b3, b4; uniform vec3 key, cool; varying vec2 u; varying float k, high, big; varying vec4 tint, hot; flat varying int book; flat varying float seed;
       vec4 look(vec2 q){ return book == 0 ? texture2D(b0, q) : book == 1 ? texture2D(b1, q) : book == 2 ? texture2D(b2, q) : book == 3 ? texture2D(b3, q) : texture2D(b4, q); }
       vec4 page(float f){ f = min(f, 63.); vec2 c = vec2(mod(f, 8.), floor(f/8.)); return look(vec2((c.x + clamp(u.x, .004, .996))/8., 1. - (c.y + 1. - clamp(u.y, .004, .996))/8.)); }
-      void main(){ float f = pow(k, .82)*60., i = floor(f); vec4 s = mix(page(i), page(i + 1.), f - i); float floor_ = smoothstep(0., .22, high), end = smoothstep(1., .72, k);
+      void main(){ float f = pow(k, .82)*60., i = floor(f); vec4 s = mix(page(i), page(i + 1.), f - i); float floor_ = book == ${BOOKS.indexOf('splash')} ? smoothstep(0., max(.22, big*.18), high - big*.9*(u.x - .5)*(u.x - .5)) : smoothstep(0., .22, high), end = smoothstep(1., .72, k);
         float a = s.a*tint.a*floor_*end; vec3 c, h;
         if (book == 4) { c = tint.rgb*(.25 + 1.1*s.r*key + .5*s.b*cool); h = (hot.rgb*.5 + .3)*s.g*hot.a*.55*end*floor_; }
         else { c = tint.rgb*(.1 + 1.25*s.r*key + .9*s.b*cool); float g = s.g*end*floor_; h = hot.rgb*g*hot.a*.62 + (hot.rgb*.6 + .4)*pow(max(g, 0.), 3.)*hot.a*.6; c += hot.rgb*s.g*.35*min(1., hot.a); }
@@ -248,8 +248,8 @@ export class Vfx {
       kind === 'ice' ? () => { this.debris(g.position.clone().setY(o.tall * .35), { n: Math.min(26, o.n * 3), kind: 'ice', color: o.color, speed: o.r * 2.6, up: 2.6, size: o.tall * .13, from: o.r, life: 1.1 }); this.smoke('dust', g.position.clone().setY(.2), { size: o.r * 2.2, grow: 1.4, life: .8, color: '#cfe6ee', alpha: .5 }); } : undefined);
   }
   /** Lightning: redrawn from scratch every few hundredths, never the same twice. */
-  bolt(a: V3, b: V3, color: string, o: { life?: number; wild?: number; width?: number; forks?: number } = {}) {
-    const g = new THREE.Group(), life = o.life ?? .28, wide = o.width ?? .03, core = new THREE.MeshBasicMaterial({ color: hdr(color, 1.5).lerp(new THREE.Color(6, 6, 6), .6), toneMapped: false }), sheath = new THREE.MeshBasicMaterial({ color: hdr(color, 1.5), transparent: true, opacity: .4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }); let drawn = -1;
+  bolt(a: V3, b: V3, color: string, o: { life?: number; wild?: number; width?: number; forks?: number; /** 1 is blinding. */ glare?: number } = {}) {
+    const g = new THREE.Group(), glare = o.glare ?? 1, life = o.life ?? .28, wide = o.width ?? .03, core = new THREE.MeshBasicMaterial({ color: hdr(color, 1.5).lerp(new THREE.Color(6, 6, 6), .6).multiplyScalar(glare), toneMapped: false }), sheath = new THREE.MeshBasicMaterial({ color: hdr(color, 1.5 * glare), transparent: true, opacity: .4, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }); let drawn = -1;
     const strand = (p: V3, q: V3, w: number, depth: number) => {
       const n = 12, len = p.distanceTo(q), pts = [p.clone()], wild = (o.wild ?? .16) * len, side = v3(); for (let i = 1; i < n; i++) { const k = i / n; side.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(wild * Math.sin(k * 3.14) * rnd(.3, 1)); pts.push(p.clone().lerp(q, k).add(side)); } pts.push(q.clone());
       const path = new THREE.CurvePath<V3>(); for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i])); g.add(new THREE.Mesh(new THREE.TubeGeometry(path as never, n * 2, w, 4), core), new THREE.Mesh(new THREE.TubeGeometry(path as never, n * 2, w * 3.6, 5), sheath));

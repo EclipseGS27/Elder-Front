@@ -1,6 +1,6 @@
 // The whole game with no screen: 20 steps a second, the same result on every machine from the same orders.
 // Only + - * / and sqrt touch positions, because browsers disagree about sine and friends. No Math.random and no clock in here.
-import { BOOKS, BUILDS, FACTIONS, FINISH, GOD, OMENS, ROSTER, RULES, SIGNATURE, UNITS, buildCost, doomGates, ritualBooks, ritualTime, type BuildKind, type Faction, type UnitType } from './data';
+import { DREAM, SCOUTS, BOOKS, BUILDS, FACTIONS, FINISH, GOD, OMENS, ROSTER, RULES, SIGNATURE, UNITS, buildCost, doomGates, ritualBooks, ritualTime, type BuildKind, type Faction, type UnitType } from './data';
 import type { MapDef } from './map';
 import { Paths } from './path';
 import { TRICKS } from './tricks';
@@ -26,14 +26,14 @@ export interface Wall { e: 'w'; id: number; o: number; x: number; y: number; w: 
 export interface Circle { e: 'c'; home: number; id: number; o: number; t: UnitType; x: number; y: number; hp: number; max: number; at: number; time: number; by: number; seen: number }
 export type Ent = Unit | Build | Gate | Circle | Wall;
 export interface Player {
-  f: Faction; team: number; bot: Mind | null; name: string; power: number; doom: number; signs: number[]; books: string[]; omens: number[]; sup: number; supMax: number; alive: boolean; homeless: number; gods: number; ready: BuildKind[]; prep: { k: BuildKind; at: number } | null; /** Yellow Sign: the Act, every death watched, and those since the last Act. */ act: number; seen: number; watched: number; deep: Brew[]; boil: { x: number; y: number; at: number } | null; woke: boolean; /** Forbidden Lore: what is known, what can be spent, and all that was ever earned. */ arts: string[]; lore: number; loreAll: number; /** Cthulhu has come back once. */ reformed: boolean; /** The Doom a drowsy god has already felt. */ felt: number;
+  f: Faction; team: number; bot: Mind | null; name: string; power: number; doom: number; signs: number[]; books: string[]; omens: number[]; sup: number; supMax: number; alive: boolean; homeless: number; /** Has the first dream still to be answered? */ dream: boolean; gods: number; ready: BuildKind[]; prep: { k: BuildKind; at: number } | null; /** Yellow Sign: the Act, every death watched, and those since the last Act. */ act: number; seen: number; watched: number; deep: Brew[]; boil: { x: number; y: number; at: number } | null; woke: boolean; /** Forbidden Lore: what is known, what can be spent, and all that was ever earned. */ arts: string[]; lore: number; loreAll: number; /** Cthulhu has come back once. */ reformed: boolean; /** The Doom a drowsy god has already felt. */ felt: number;
   n: { kills: number; lost: number; cult: number; caught: number; /** High Priests captured. */ priests: number; lostCult: number; raised: number; spoiled: number; ate: number; gave: number; king: number; preach: number; regions: number; made: number; claps: number };
 }
 export type Cmd =
   | { p: number; c: 'order'; u: number[]; o: Order; q?: boolean } | { p: number; c: 'trick'; u: number[]; x: number; y: number; id?: number } | { p: number; c: 'power'; u: number[]; x: number; y: number }
   | { p: number; c: 'prep'; k: BuildKind } | { p: number; c: 'unprep'; k?: BuildKind } | { p: number; c: 'advance'; id: number } | { p: number; c: 'surface'; x: number; y: number } | { p: number; c: 'build'; k: BuildKind; x: number; y: number } | { p: number; c: 'scrap'; id: number } | { p: number; c: 'summon'; t: UnitType; x: number; y: number } | { p: number; c: 'unsummon'; id: number }
   | { p: number; c: 'omen'; i: number; x: number; y: number } | { p: number; c: 'ritual' } | { p: number; c: 'shelter'; id: number; on: boolean } | { p: number; c: 'walk'; id: number; x: number; y: number }
-  | { p: number; c: 'learn'; id: string } | { p: number; c: 'wake' } | { p: number; c: 'post'; id: number } | { p: number; c: 'steady'; u: number[] }
+  | { p: number; c: 'dream'; i: number } | { p: number; c: 'learn'; id: string } | { p: number; c: 'wake' } | { p: number; c: 'post'; id: number } | { p: number; c: 'steady'; u: number[] }
   | { p: number; c: 'auto'; id: number; t: UnitType | null } | { p: number; c: 'rally'; id: number; x?: number; y?: number };
 export type Ev = { k: string; x?: number; y?: number; id?: number; id2?: number; o?: number; t?: string; n?: number; x2?: number; y2?: number };
 export interface Seat { f: Faction; team: number; bot?: Level; name?: string }
@@ -58,7 +58,7 @@ export class Sim {
     for (const s of map.sites) { let wet = false; for (let y = -16; y <= 16 && !wet; y++) for (let x = -16; x <= 16; x++) if (x * x + y * y < 256 && this.landAt(s.x + x, s.y + y) === 1) { wet = true; break; } const g: Gate = { e: 'g', id: this.ids++, site: this.gates.length, x: s.x, y: s.y, o: -1, hp: 0, max: RULES.gateHp, done: 0, capBy: -1, cap: 0, r: 0, hidden: false, seen: 0, known: 0, wet, count: 0, born: 0, cell: 0, pay: 0, post: 0, postUp: 0, sap: 0 }; this.gates.push(g); this.ents.set(g.id, g); this.block(s.x, s.y, 3, g.id); }
     for (const q of map.walls) { const b: Wall = { e: 'w', id: this.ids++, o: -1, x: q.x, y: q.y, w: q.w, d: q.d, hp: RULES.wallHp, max: RULES.wallHp, seen: -1 }; this.walls.push(b); this.ents.set(b.id, b); this.fence(b, b.id); }
     seats.forEach((s, i) => {
-      this.players.push({ f: s.f, team: s.team, bot: s.bot ? { level: s.bot, plan: '', target: -1, wave: 0, fell: 0, next: 0, home: 0 } : null, name: s.name ?? FACTIONS[s.f].name, power: RULES.startPower, doom: 0, signs: [], books: [], omens: [0, 0, 0], sup: 0, supMax: 0, alive: true, homeless: 0, gods: 0, ready: [], prep: null, act: 1, seen: 0, watched: 0, deep: [], boil: null, woke: false, arts: [], lore: 0, loreAll: 0, reformed: false, felt: 0, n: { kills: 0, lost: 0, cult: 0, caught: 0, priests: 0, lostCult: 0, raised: 0, spoiled: 0, ate: 0, gave: 0, king: 0, preach: 0, regions: 0, made: 0, claps: 0 } });
+      this.players.push({ f: s.f, team: s.team, bot: s.bot ? { level: s.bot, plan: '', target: -1, wave: 0, fell: 0, next: 0, home: 0 } : null, name: s.name ?? FACTIONS[s.f].name, power: RULES.startPower, doom: 0, signs: [], books: [], omens: [0, 0, 0], sup: 0, supMax: 0, alive: true, homeless: 0, dream: true, gods: 0, ready: [], prep: null, act: 1, seen: 0, watched: 0, deep: [], boil: null, woke: false, arts: [], lore: 0, loreAll: 0, reformed: false, felt: 0, n: { kills: 0, lost: 0, cult: 0, caught: 0, priests: 0, lostCult: 0, raised: 0, spoiled: 0, ate: 0, gave: 0, king: 0, preach: 0, regions: 0, made: 0, claps: 0 } });
       const at = map.starts[i], g = this.gates[at.site]; this.addBuild('heart', i, at.x, at.y, 1); g.o = i; g.hp = g.max; g.done = 1; g.r = 14; this.spots.push({ x: g.x, y: g.y, r: 14, max: RULES.stain, o: i, keep: true, kind: 'gate', id: g.id });
       for (let k = 0; k < RULES.firstCult; k++) { const u = this.addUnit('Acolyte', i, g.x + (k % 2 ? 2.4 : -2.4) * (k < 4 ? 1 : 1.9), g.y + (k % 4 < 2 ? 2.4 : -2.4)); u.ord = k < RULES.chanters ? { k: 'chant', id: g.id } : { k: 'idle' }; }
     });
@@ -140,7 +140,7 @@ export class Sim {
     } else if (c.c === 'power') {
       if (pl.f === 'GC' && this.has(c.p, 'Submerge') && this.wet(c.x, c.y) && this.lit(c.p, c.x, c.y)) for (const u of c.u.map(mine)) { if (u && u.t !== 'Acolyte' && u.ord.k !== 'flee') { u.q = []; this.give(u, { k: 'dive', x: c.x, y: c.y }); } }
       if (pl.f === 'YS' && this.has(c.p, 'Unnamed')) for (const u of c.u.map(mine)) if (u?.t === 'Hastur' && u.away <= this.tick) { const a = this.units.filter((x) => x.o === c.p && x.t === 'Acolyte').sort((a, b) => d2(a.x, a.y, c.x, c.y) - d2(b.x, b.y, c.x, c.y) || a.id - b.id)[0]; if (a) { this.ev.push({ k: 'blink', id: u.id, x: u.x, y: u.y, x2: a.x, y2: a.y, o: u.o }); u.x = a.x + 2; u.y = a.y + 2; u.away = this.tick + 60 * T; this.give(u, { k: 'idle' }); } }
-    } else if (c.c === 'prep') { if (pl.f === 'GC' && !this.why(c.p, c.k) ) { pl.power -= buildCost(c.k, pl.f); pl.prep = { k: c.k, at: this.tick + BUILDS[c.k].time * T }; } }
+    } else if (c.c === 'dream') { if (pl.dream && this.tick >= DREAM.from * T) this.dream(c.p, c.i); } else if (c.c === 'prep') { if (pl.f === 'GC' && !this.why(c.p, c.k) ) { pl.power -= buildCost(c.k, pl.f); pl.prep = { k: c.k, at: this.tick + BUILDS[c.k].time * T }; } }
     else if (c.c === 'unprep') { const i = c.k ? pl.ready.indexOf(c.k) : pl.ready.length - 1; if (i >= 0) { pl.power += buildCost(pl.ready[i], pl.f); pl.ready.splice(i, 1); } else if (pl.prep && (!c.k || pl.prep.k === c.k)) { pl.power += buildCost(pl.prep.k, pl.f); pl.prep = null; } }
     else if (c.c === 'advance') advance(this, c.p, c.id); else if (c.c === 'surface') surface(this, c.p, c.x, c.y);
     else if (c.c === 'build') {
@@ -170,9 +170,16 @@ export class Sim {
   /** Places for a group round a point, so they do not all fight for one spot. */
   private slots(us: Unit[], o: Order): [number, number][] {
     if (o.x === undefined || us.length < 2) return us.map(() => [o.x ?? 0, o.y ?? 0]); let ax = 0, ay = 0; for (const u of us) { ax += u.x; ay += u.y; } ax = o.x - ax / us.length; ay = o.y! - ay / us.length; const l = Math.sqrt(ax * ax + ay * ay) || 1; ax /= l; ay /= l;
-    const big = Math.max(...us.map((u) => UNITS[u.t].r)), gap = Math.min(5, big * 2 + .5), cols = Math.max(1, Math.ceil(Math.sqrt(us.length * 1.8))), order = us.map((u, i) => i).sort((a, b) => UNITS[us[a].t].range - UNITS[us[b].t].range || a - b), out: [number, number][] = [];
+    const big = Math.max(...us.map((u) => UNITS[u.t].r)), gap = us.length > 60 ? Math.min(5, big * 2 + .5) : Math.min(6, big * 2 + 1.1), cols = Math.max(1, Math.ceil(Math.sqrt(us.length * 1.8))), order = us.map((u, i) => i).sort((a, b) => UNITS[us[a].t].range - UNITS[us[b].t].range || a - b), out: [number, number][] = [];
     order.forEach((i, n) => { const row = (n / cols) | 0, inRow = Math.min(cols, us.length - row * cols), c = (n % cols) - (inRow - 1) / 2, rows = Math.ceil(us.length / cols), back = row - (rows - 1) / 2; let x = o.x! - ay * c * gap - ax * back * gap, y = o.y! + ax * c * gap - ay * back * gap; if (this.shut(x, y) && !UNITS[us[i].t].fly) { x = o.x!; y = o.y!; } out[i] = [x, y]; }); return out;
   }
+  /** The first dream: scouts, more hands, or Power. */
+  private dream(o: number, i: number) {
+    const p = this.players[o], h = this.builds.find((b) => b.o === o && b.k === 'heart') ?? this.gates.find((g) => g.o === o && g.done >= 1); if (!h || (i !== 0 && i !== 1)) { p.dream = false; p.power += DREAM.hoard; this.ev.push({ k: 'dream', o, n: 2 }); return; } p.dream = false;
+    const [t, n] = i ? (['Acolyte', DREAM.hands] as const) : SCOUTS[p.f]; for (let k = 0; k < n; k++) { const side = h.x < this.map.w / 2 ? 1 : -1, u = this.addUnit(t, o, h.x + side * (5.5 + (k >> 1) * 1.4), h.y + (k % 2 ? 1.2 : -1.2)); this.unstick(u); this.ev.push({ k: 'arrive', id: u.id, x: u.x, y: u.y, o, t }); } this.count(); this.ev.push({ k: 'dream', o, n: i, x: h.x, y: h.y });
+  }
+  /** Can this side still come back? It needs a Gate, or an Acolyte who can claim one, now or on the way. */
+  hopeless(i: number) { return !this.holds(i) && (!this.builds.some((b) => b.o === i && b.k === 'heart') || !(this.units.some((u) => u.o === i && u.t === 'Acolyte' && !u.copy && u.hp > 0) || this.circles.some((c) => c.o === i && c.t === 'Acolyte'))); }
   /** Where a creature runs to: the nearest Gate of its side, or the Heart when there is none. */
   refuge(u: Unit): Gate | Build | null { let to: Gate | Build | null = null, bd = 1e9; for (const g of this.gates) if (g.o >= 0 && g.done >= 1 && this.ally(g.o, u.o)) { const q = dist(g, u); if (q < bd) { bd = q; to = g; } } return to ?? this.builds.find((b) => b.o === u.o && b.k === 'heart') ?? null; }
   /** Runs home. Nothing can be ordered of it until it gets there. The Undead have nothing to fear. */
@@ -318,7 +325,7 @@ export class Sim {
     for (let n = 0; n < us.length; n++) {
       const u = us[n]; if (u.hp <= 0 || u.away) continue; const a = UNITS[u.t], cx = Math.max(0, Math.min(this.hw - 1, (u.x / 4) | 0)), cy = Math.max(0, Math.min(this.hh - 1, (u.y / 4) | 0));
       for (let j = Math.max(0, cy - 1); j <= Math.min(this.hh - 1, cy + 1); j++) for (let i = Math.max(0, cx - 1); i <= Math.min(this.hw - 1, cx + 1); i++) for (let m = this.head[j * this.hw + i]; m > 0; m = this.link[m - 1]) {
-        if (m - 1 <= n) continue; const v = us[m - 1], b = UNITS[v.t]; if (v.hp <= 0 || v.away || !!a.fly !== !!b.fly) continue; const r = a.r + b.r; let dx = v.x - u.x, dy = v.y - u.y; const q = dx * dx + dy * dy; if (q >= r * r) continue; let d = Math.sqrt(q); if (d < .01) { dx = (n & 1 ? 1 : -1) * .01; dy = (m & 1 ? 1 : -1) * .01; d = .0142; }
+        if (m - 1 <= n) continue; const v = us[m - 1], b = UNITS[v.t]; if (v.hp <= 0 || v.away || !!a.fly !== !!b.fly) continue; const r = a.r + b.r; let dx = v.x - u.x, dy = v.y - u.y; const q = dx * dx + dy * dy; if (q >= r * r * 2.6) continue; let d = Math.sqrt(q); if (d >= r) { /* at ease, a crowd loosens until everyone can be told apart */ if (u.o === v.o && u.ord.k === 'idle' && v.ord.k === 'idle' && !u.vx && !u.vy && !v.vx && !v.vy) { const k = Math.min(.03, (r * 1.6 - d) * .05) / d; u.x -= dx * k; u.y -= dy * k; v.x += dx * k; v.y += dy * k; } continue; } if (d < .01) { dx = (n & 1 ? 1 : -1) * .01; dy = (m & 1 ? 1 : -1) * .01; d = .0142; }
         const ma = a.r * a.r * (u.vx || u.vy ? 1 : u.ord.k === 'chant' || u.root > this.tick ? 6 : 1.6), mb = b.r * b.r * (v.vx || v.vy ? 1 : v.ord.k === 'chant' || v.root > this.tick ? 6 : 1.6), k = (r - d) * .5 / d / (ma + mb); u.x -= dx * k * mb; u.y -= dy * k * mb; v.x += dx * k * ma; v.y += dy * k * ma;
         const side = (r - d) * .12 / d; if (u.vx || u.vy) { u.x += dy * side; u.y -= dx * side; } if (v.vx || v.vy) { v.x -= dy * side; v.y += dx * side; }
       }
@@ -352,7 +359,7 @@ export class Sim {
       } g.count = 0;
     }
     this.players.forEach((p, i) => {
-      if (!p.alive) return; if (p.f === 'YS' && this.has(i, 'ThirdEye')) p.power += .5 / T * this.spots.filter((s) => s.o === i && s.kind === 'spoil').length;
+      if (!p.alive) return; if (!this.holds(i) && this.builds.some((b) => b.o === i && b.k === 'heart' && b.done >= 1)) p.power += RULES.heartPay / T; if (p.dream && t >= DREAM.until * T) this.dream(i, 2); if (p.f === 'YS' && this.has(i, 'ThirdEye')) p.power += .5 / T * this.spots.filter((s) => s.o === i && s.kind === 'spoil').length;
       if (p.prep && p.prep.at <= t) { const k = p.prep.k; p.ready.push(k); p.prep = null; this.ev.push({ k: 'ready', o: i, t: k }); }
       for (const c of this.circles) if (c.o === i && !c.by) { let best: Build | null = null, bd = 1e9; for (const b of this.builds) if (!b.busy && b.on && b.o === i && (!c.home || c.home === b.id) && able(this, b, c.t)) { const q = dist(b, c); if (q < bd) { bd = q; best = b; } } if (best) { best.busy = c.id; c.by = best.id; c.time = Math.round((UNITS[c.t].time + 1 + Math.max(0, Math.min(8, (bd - 15) / 5.6))) * T * (p.f === 'CC' ? 1 / (.75 + .25 * best.level) : 1)); } }
     });
@@ -388,7 +395,7 @@ export class Sim {
       if (!p.alive) return; const n = p.n; n.regions = this.regions(i); if (this.units.some((u) => u.o === i && u.t === 'HighPriest' && this.stainAt(u.x, u.y) >= 0 && !this.ally(this.stainAt(u.x, u.y), i))) n.preach = 1;
       const room = this.owns(i, 'reliquary') ? 6 : 3; for (const b of BOOKS[p.f]) if (p.books.length < room && !p.books.includes(b.id)) { const [a, z] = this.bookAt(i, b.id); if (a >= z) { p.books.push(b.id); this.sign(i); this.ev.push({ k: 'book', o: i, t: b.id }); } }
       const team = this.players.map((q, k) => (q.team === p.team ? this.holds(k) : 0)).reduce((a, b) => a + b, 0); if (team >= this.need && t % (RULES.doomEvery * T) === 0) p.doom++;
-      if (!this.holds(i) && !this.builds.some((b) => b.o === i && b.k === 'heart')) { if (++p.homeless >= RULES.banish) this.banish(i); } else p.homeless = 0;
+      if (this.hopeless(i)) { if (++p.homeless === 1) this.ev.push({ k: 'hopeless', o: i }); if (p.homeless >= RULES.banish) this.banish(i); } else p.homeless = 0;
       if (p.doom + this.signSum(i) >= RULES.doomGoal && p.doom > 0) this.win(p.team);
     });
     const left = new Set(this.players.filter((p) => p.alive).map((p) => p.team)); if (left.size === 1 && this.sides > 1) this.win([...left][0]);

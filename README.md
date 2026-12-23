@@ -26,6 +26,8 @@ Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-F
 
 ## Fighting
 - Creatures hurt each other at about a third of their full strength (`RULES.hurt`), so fights last. Wards, Omens and blows on cultists keep their full strength, and creatures break buildings more slowly (`RULES.brick`).
+- **The first dream**: ten seconds in, everyone picks scouts, Acolytes or Power.
+- **Coming back, or not**: with no Gate the Heart gives a little Power. With no Gate and no Acolyte (or no Heart) for a minute, a side is banished.
 - **Running home (K)**: the army runs to the nearest Gate of its side, faster than it walks, and takes no orders until it is there. Shots hurt runners less, claws hurt them more. The Undead never run.
 - **Finishers**: a big creature kills a weakened small one in its own hand-made way. It can be hurt while it does, and an order, a stun or a heavy blow makes it let go.
 - **Standing orders**: a building can keep summoning one creature and send it somewhere. It waits when Power is low.

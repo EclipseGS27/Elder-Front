@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { blobs, loader as GLTF } from './gltf';
 import { BUILDS, FACTIONS, type BuildKind, type Faction } from '../src/sim/data';
-import { fogged } from './ground';
+import { seeThrough, fogged } from './ground';
 
 type P3 = [number, number, number];
 export class Kit {
@@ -86,15 +86,15 @@ const R: Record<Faction, Record<BuildKind, (k: Kit) => void>> = {
     eye: (k) => { k.round(3, .5, (x, z) => k.limb([[x * .4, .8, z * .4], [x * 1.3, 1, z * 1.3], [x * 1.7, 0, z * 1.7]], .16, .08, YS.g)); for (let i = 0; i < 7; i++) k.box(.55, .56, .55, YS.s, 0, .7 + i * .55, 0, [0, i * .4, 0]); for (const s of [-1, 1]) k.put(new THREE.CylinderGeometry(.42, .34, .9, 10), YS.g, [s * .46, 5.1, .2], [H, 0, 0]).put(new THREE.CylinderGeometry(.33, .33, .1, 10), '#ffb21a', [s * .46, 5.1, .66], [H, 0, 0], true); k.ball(.9, YS.c, 0, 5.4, -.25, [1.1, .7, .8]); },
   },
 };
-export const matte = fogged(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: .12, flatShading: true }));
+export const matte = fogged(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78, metalness: .12, flatShading: true }), seeThrough, 'see');
 const glows = new Map<string, THREE.Material>();
-export const glowOf = (color: string, k = .8) => { const key = color + k; let m = glows.get(key); if (!m) { m = fogged(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide })); glows.set(key, m); } return m; };
+export const glowOf = (color: string, k = .8) => { const key = color + k; let m = glows.get(key); if (!m) { m = fogged(new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }), seeThrough, 'see'); glows.set(key, m); } return m; };
 const cache = new Map<string, THREE.Group>(), models = new Map<string, Real>();
 const make = (key: string, color: string, f: (k: Kit) => void) => { let g = cache.get(key); if (!g) { const k = new Kit(); f(k); g = new THREE.Group(); const m = new THREE.Mesh(mergeGeometries(k.matte), matte); m.castShadow = m.receiveShadow = true; g.add(m); if (k.glow.length) { const l = new THREE.Mesh(mergeGeometries(k.glow), glowOf(color)); l.name = 'glow'; g.add(l); } cache.set(key, g); } return g.clone(); };
 /** Each finished model by file name, with one material per brightness of its painted light. */
 type Real = { body: THREE.Group; mat: THREE.MeshStandardMaterial; lit: Map<number, THREE.Material>; hole?: { y: number; r: number } };
 const GATE_WIDE = 6.8;
-function shade(r: Real, k: number) { let m = r.lit.get(k); if (!m) { const c = r.mat.clone(); c.emissiveIntensity = k; m = fogged(c); r.lit.set(k, m); } return m; }
+function shade(r: Real, k: number) { let m = r.lit.get(k); if (!m) { const c = r.mat.clone(); c.emissiveIntensity = k; m = fogged(c, seeThrough, 'see'); r.lit.set(k, m); } return m; }
 /** Where the opening of a Gate is, so its light can fill it. */
 function opening(g: THREE.Object3D, tall: number) { const ray = new THREE.Raycaster(), hit = (x: number, y: number) => { ray.set(new THREE.Vector3(x, y, -20), new THREE.Vector3(0, 0, 1)); return ray.intersectObject(g, true).length > 0; }; g.updateMatrixWorld(true); let hi = 0, lo = 0; for (let y = tall; y > 0; y -= .05) { const h = hit(0, y); if (!hi && !h && y < tall * .9) hi = y; else if (hi && h) { lo = y; break; } } return { y: (hi + lo) / 2, r: (hi - lo) / 2 }; }
 export async function loadBuildings() {

@@ -66,6 +66,9 @@ export const ROSTER: Record<Faction, UnitType[]> = {
   GC: ['Acolyte', 'HighPriest', 'DeepOne', 'Shoggoth', 'Starspawn', 'Dagon', 'Cthulhu'], CC: ['Acolyte', 'HighPriest', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Haunter', 'Nyarlathotep'],
   BG: ['Acolyte', 'HighPriest', 'Ghoul', 'Fungi', 'DarkYoung', 'GnophKeh', 'ShubNiggurath'], YS: ['Acolyte', 'HighPriest', 'Undead', 'Byakhee', 'KingInYellow', 'Dweller', 'Hastur'],
 };
+/** The first dream: a few seconds in, everyone takes one of three small gifts. After a while the third comes by itself. */
+export const DREAM = { from: 10, until: 75, hands: 3, hoard: 110 };
+export const SCOUTS: Record<Faction, [UnitType, number]> = { GC: ['DeepOne', 2], CC: ['Nightgaunt', 2], BG: ['Ghoul', 3], YS: ['Undead', 4] };
 /** The one giant of each faction. */
 export const GIANT: Record<Faction, UnitType> = { GC: 'Dagon', CC: 'Haunter', BG: 'GnophKeh', YS: 'Dweller' };
 export const GOD: Record<Faction, UnitType> = { GC: 'Cthulhu', CC: 'Nyarlathotep', BG: 'ShubNiggurath', YS: 'Hastur' };
@@ -101,6 +104,7 @@ export const buildCost = (k: BuildKind, f: Faction) => (f === 'GC' && k === 'war
 export const RULES = {
   tick: 20, startPower: 650, chanters: 4, gateCost: 150, gateTime: 20, gateHp: 1000, captureTime: 15, captureBy: 2, captive: 40,
   stain: 30, stainGrow: .5, stainDie: 1.5, heartStain: 18, supBase: 40, supGate: 15, supMax: 120, feeds: 6,
+  /** What the Heart gives each second to a side that holds no Gate, so nobody sits with nothing to do. */ heartPay: 1.5,
   ritualBy: 4, doomGoal: 150, doomEvery: 6, banish: 60, circleHp: 60, circleClear: 8, corpse: 40,
   /** What a Gate with four chanters pays each second. */ gatePay: 3.2, tideLow: 2.8, tidePay: 5.6, ripeFrom: 2.8, ripeBy: .3, ripeTo: 4.6,
   tideEvery: 120, tideHigh: 30, shallows: 10, waterHeal: .02, waterHaste: 1.25,

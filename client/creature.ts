@@ -65,7 +65,7 @@ function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin) {
           float n = .62*texture2D(grain, vSpot.xy*.42 + vSpot.zz*.21).r + .38*texture2D(grain, vSpot.zy*1.3 + vSpot.xx*.5).b, left = n - gone*1.05;
           if (left < 0.) discard; outgoingLight = outgoingLight*(1. - .75*smoothstep(.2, .0, left)) + ember*3.*smoothstep(.06, 0., left) + ember*.4*smoothstep(.2, 0., left);
         }
-        outgoingLight += (outgoingLight*.9 + ember*.22 + vec3(.05) + (vec3(.5) + ember)*rimK)*flash;
+        outgoingLight += (outgoingLight*1.1 + ember*.3 + vec3(.05) + (vec3(.45) + ember)*rimK)*flash;
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `creature${sway ? '-sway' : ''}${lag ? '-lag' : ''}`;
@@ -130,7 +130,7 @@ export class Creature {
   stride(step: number, dt: number) { (this.gait ??= new Walker(this.a.scene, this.a.clips, this.a.name, this.bones)).move(step, dt); }
   attack(delay = 0, begin?: () => void) { if (!this.busy) setTimeout(() => { if (this.busy === 'Death') return; this.once('Attack'); begin?.(); }, delay); }
   /** Struck: a white flash, and a flinch unless it is in the middle of its own blow. */
-  struck(weight: number, bulk = 1) { if (this.busy === 'Death') return; this.skin.flash.value = Math.max(this.skin.flash.value, (.5 + .5 * weight) / bulk); if (this.busy !== 'Attack' && (bulk < 2 || weight > .5)) this.once('Hurt'); }
+  struck(weight: number, bulk = 1) { if (this.busy === 'Death') return; if (this.skin.flash.value < .12) this.skin.flash.value = Math.max(.42, (.7 + .3 * weight) / Math.sqrt(bulk)); if (this.busy !== 'Attack' && (bulk < 2 || weight > .5)) this.once('Hurt'); }
   /** Seconds the death takes, or 0 when the model has none. */
   die() { this.skin.flash.value = 1; this.once('Death'); return this.length.Death ?? 0; }
   /** Burn away, 0 to 1. */
@@ -158,7 +158,7 @@ export class Creature {
   /** nap: a figure standing idle in a crowd may skip this frame and catch up on the next. */
   tick(dt: number, nap = false) {
     this.owed += dt; this.rest = nap && !this.busy && this.burning < 0 && this.owed < .1; if (this.rest) return; dt = this.owed; this.owed = 0;
-    this.hands?.undo(); this.gait?.undo(); this.mixer.update(dt); if (this.busy !== 'Death') this.gait?.pose(this.busy === 'Attack' ? .35 : 1); const k = this.skin; k.fury.value += ((this.busy === 'Attack' ? 1 : 0) - k.fury.value) * Math.min(1, dt * 5); k.flash.value = Math.max(0, k.flash.value - dt * 11);
+    this.hands?.undo(); this.gait?.undo(); this.mixer.update(dt); if (this.busy !== 'Death') this.gait?.pose(this.busy === 'Attack' ? .35 : 1); const k = this.skin; k.fury.value += ((this.busy === 'Attack' ? 1 : 0) - k.fury.value) * Math.min(1, dt * 5); k.flash.value = Math.max(0, k.flash.value - dt * 5.5);
     if (!Creature.loose) this.skin.lagOn.value = 0; else if (this.drags.length) { for (const d of this.drags) d.tick(dt, 17, .3); k.lagOn.value = 1; }
   }
   dispose() { for (const d of this.drags) d.dispose(); this.root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isMesh && o.parent?.name !== 'gear') (m.material as THREE.Material).dispose(); if (m.isSkinnedMesh) m.skeleton.dispose(); }); }

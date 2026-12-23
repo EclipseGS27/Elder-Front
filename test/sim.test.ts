@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOOKS, BUILDS, BUILD_IDS, FACTION_IDS, OMENS, ROSTER, RULES, UNITS, type BuildKind, type Faction, type UnitType } from '../src/sim/data';
+import { BOOKS, BUILDS, DREAM, SCOUTS, BUILD_IDS, FACTION_IDS, OMENS, ROSTER, RULES, UNITS, type BuildKind, type Faction, type UnitType } from '../src/sim/data';
 import { MAPS } from '../src/sim/map';
 import { Sim, T, dist, type Unit } from '../src/sim/sim';
 import { castOmen } from '../src/sim/omens';
@@ -131,4 +131,14 @@ describe('crowds', () => {
   it('takes 300 creatures over a bridge', () => { const s = duel('BG', 'YS'), b = s.map.bridges[0], us: Unit[] = []; const side = (x: number, y: number) => (x - b.x) * b.ux + (y - b.y) * b.uy; for (let i = 0; us.length < 300 && i < 6000; i++) { const x = b.x - b.ux * (b.len / 2 + 5 + s.rnd() * 26) + (s.rnd() - .5) * 40 * b.uy, y = b.y - b.uy * (b.len / 2 + 5 + s.rnd() * 26) + (s.rnd() - .5) * 40 * b.ux; if (!s.shut(x, y) && s.landAt(x, y) === 0) us.push(s.addUnit(i % 9 === 0 ? 'DarkYoung' : 'Ghoul', 0, x, y)); } expect(us.length).toBe(300);
     s.send({ p: 0, c: 'order', u: us.map((u) => u.id), o: { k: 'move', x: b.x + b.ux * (b.len / 2 + 14), y: b.y + b.uy * (b.len / 2 + 14) } }); const t0 = performance.now(); run(s, 70); const over = us.filter((u) => side(u.x, u.y) > 0).length, still = us.filter((u) => u.ord.k === 'idle').length; expect((performance.now() - t0) / 1400).toBeLessThan(25); expect([over, still]).toEqual([300, 300]); }, 60000);
   it('knows what cannot be walked to', () => { const s = duel('BG'), u = put(s, 'Ghoul', 0, 62, 70), f = put(s, 'Fungi', 0, 62, 68); let rock = 0; while (s.map.land[rock] !== 2) rock++; const x = rock % s.map.w + .5, y = Math.floor(rock / s.map.w) + .5; expect(s.reaches([u], 66, 70)).toBe(true); expect(s.reaches([u], x, y)).toBe(false); expect(s.reaches([f], x, y)).toBe(true); });
+});
+describe('never stuck, and an end you can see', () => {
+  const strip = (s: Sim, o: number) => { for (const g of s.gates) if (g.o === o) { g.o = -1; g.done = 0; } for (const u of [...s.units]) if (u.o === o) s.kill(u, -1, null, true); s.players[o].dream = false; };
+  it('gives a side with no Gate a little Power from its Heart', () => { const s = duel('BG'); strip(s, 0); s.players[0].power = 0; run(s, 10); expect(s.players[0].power).toBeCloseTo(RULES.heartPay * 10, 0); });
+  it('banishes a side with no Gate and no Acolyte after a minute, Heart or not', () => { const s = duel('BG'); strip(s, 0); run(s, RULES.banish - 3); expect(s.players[0].alive).toBe(true); run(s, 5); expect(s.players[0].alive).toBe(false); expect(s.winner).toBe(1); });
+  it('stops the count as soon as an Acolyte is back', () => { const s = duel('BG'); strip(s, 0); run(s, 30); expect(s.players[0].homeless).toBeGreaterThan(20); const h = s.builds[0]; put(s, 'Acolyte', 0, h.x + 6, h.y); run(s, 45); expect(s.players[0].homeless).toBe(0); expect(s.players[0].alive).toBe(true); });
+});
+describe('the first dream', () => {
+  for (const f of FACTION_IDS) it(`${f} takes scouts once, and only once`, () => { const s = duel(f), n = s.units.filter((u) => u.o === 0).length; s.send({ p: 0, c: 'dream', i: 0 }); run(s, 1); expect(s.units.filter((u) => u.o === 0).length).toBe(n); run(s, DREAM.from); s.send({ p: 0, c: 'dream', i: 0 }); s.send({ p: 0, c: 'dream', i: 0 }); s.step(); const [t, k] = SCOUTS[f]; expect(s.units.filter((u) => u.o === 0 && u.t === t).length).toBe(k); });
+  it('brings Acolytes or Power, and Power by itself in the end', () => { const s = duel('BG'), n = s.units.filter((u) => u.o === 0).length; run(s, DREAM.from + 1); s.send({ p: 0, c: 'dream', i: 1 }); s.step(); expect(s.units.filter((u) => u.o === 0).length).toBe(n + DREAM.hands); const was = s.players[1].power; run(s, DREAM.until - DREAM.from); expect(s.players[1].dream).toBe(false); expect(s.players[1].power - was).toBeGreaterThan(DREAM.hoard); });
 });
