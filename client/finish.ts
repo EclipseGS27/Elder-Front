@@ -21,6 +21,9 @@ export class Rig {
   private keep(b: THREE.Object3D) { if (!this.kept.has(b)) this.kept.set(b, b.quaternion.clone()); }
   /** Turn a joint about the model's own axes, in degrees: x tips it forward, y turns it to its left, z rolls it. */
   turn(name: string, x: number, y = 0, z = 0) { const b = this.bones.get(name), up = this.rest.get(name); if (!b || !up) return; this.keep(b); this.q.setFromEuler(this.e.set(x * D, y * D, z * D)); b.quaternion.premultiply(this.q.premultiply(this.down.copy(up).invert()).multiply(up)); }
+  /** Which way a hand is turned now, in the world; and turning it back that way after the arm has moved, so that what it holds stays upright. */
+  facing(side: 'L' | 'R') { const b = this.bones.get(`${side}_Hand`); return b ? b.getWorldQuaternion(new THREE.Quaternion()) : undefined; }
+  hold(side: 'L' | 'R', as: THREE.Quaternion | undefined, w: number) { const b = this.bones.get(`${side}_Hand`); if (!b || !as || !b.parent) return; this.keep(b); b.quaternion.slerp(b.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(as), w); b.updateMatrixWorld(true); }
   has(n: string) { return this.bones.has(n); }
   /** Bend an arm until its hand is at a point of the world. */
   reach(side: 'L' | 'R', to: V3, w: number) {

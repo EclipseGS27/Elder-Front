@@ -55,7 +55,7 @@ function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin) {
         if (_soft*lagOn > .01) { vec4 l = lagBone(skinIndex.x)*loose*skinWeight.x + lagBone(skinIndex.y)*loose*skinWeight.y + lagBone(skinIndex.z)*loose*skinWeight.z + lagBone(skinIndex.w)*loose*skinWeight.w; vec3 pull = ((bindMatrixInverse*l).xyz - transformed)*_soft*lagOn*.75; transformed += pull*min(1., .085/max(length(pull), 1e-5)); }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint, ember; uniform float reveal, flash, gone, fury; uniform sampler2D grain; uniform vec4 dye, vein; uniform highp float swayTime; varying vec3 vSpot, vRest;').replace('#include <color_fragment>', '#include <color_fragment>\n if (dye.a > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, dye.rgb*pow(dot(diffuseColor.rgb, vec3(.3, .6, .1)), 1.15)*1.9, dye.a);')
       .replace('#include <opaque_fragment>', `float rimK = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 4.);
-        outgoingLight = outgoingLight * 1.6 + (rimTint * .8 + .06) * rimK * (.42 + .5 * fury);
+        outgoingLight = outgoingLight * 1.15 + (rimTint * .8 + .06) * rimK * (.42 + .5 * fury);
         if (vein.a > 0.) { float a = texture2D(grain, vRest.xy*.8 + vRest.zz*.4).r*.6 + texture2D(grain, vRest.zy*1.9 + vRest.xx*.7).g*.4, b = abs(a - .5); outgoingLight += vein.rgb*vein.a*(smoothstep(.022, 0., b)*2.2 + smoothstep(.11, 0., b)*.28)*(.65 + .35*sin(swayTime*2.2 - vRest.y*8.)); }
         if (reveal < 900.) { // a god taking shape: burning threads run up the cloth as it knits together
           float grain_ = .5 + .25 * sin(vSpot.x * 23. + vSpot.y * 9.) * sin(vSpot.z * 19. - vSpot.y * 13.) + .25 * sin(vSpot.x * 57. - vSpot.z * 41. + vSpot.y * 31.), left = reveal - vSpot.y - .7 * grain_;
@@ -88,10 +88,10 @@ class Drag {
 export class Creature {
   /** Cloth and fat that trail behind the body. Off on weak machines. */
   static loose = true;
-  private owed = 0; private rest = false;
+  private owed = 0; /** It skipped this frame. */ rest = false;
   root: THREE.Object3D; length: Record<string, number> = {}; readonly hits: number[];
   private mixer: THREE.AnimationMixer; private acts: Record<string, THREE.AnimationAction> = {}; private busy = ''; private bones = new Map<string, THREE.Object3D>(); private drags: Drag[] = []; private burning = -1;
-  private skin: Skin = { fury: { value: 0 }, reveal: { value: 1e3 }, flash: { value: 0 }, gone: { value: 0 }, ember: { value: new THREE.Color() }, lagOn: { value: 0 }, dye: { value: new THREE.Vector4() }, vein: { value: new THREE.Vector4() } }; private worn = new Set<string>();
+  private skin: Skin = { fury: { value: 0 }, reveal: { value: 1e3 }, flash: { value: 0 }, gone: { value: 0 }, ember: { value: new THREE.Color() }, lagOn: { value: 0 }, dye: { value: new THREE.Vector4(0, 0, 0, 0) }, vein: { value: new THREE.Vector4(0, 0, 0, 0) } }; private worn = new Set<string>();
   constructor(private a: Asset, height: number, color: string, still = false) {
     this.root = clone(a.scene); this.root.scale.setScalar(height); this.skin.ember.value.set(color); this.hits = a.moves.hits;
     this.root.traverse((o) => {
@@ -122,6 +122,8 @@ export class Creature {
   private faint = false; private gait?: Walker; private hands?: Rig;
   /** For posing it by hand, on top of everything else, until the next frame. */
   get rig() { return (this.hands ??= new Rig(this.bones, rest(this.a.scene, this.a.clips, this.a.name))); }
+  /** Neither striking, flinching nor dying. */
+  get calm() { return !this.busy; }
   /** Struggle in something's grip. */
   writhe() { if (this.busy !== 'Death') this.once('Hurt'); }
   /** Walk, fly or glide: metres moved this frame, in heights. */

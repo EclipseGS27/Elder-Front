@@ -185,6 +185,10 @@ export class Vfx {
     const c = hdr(color, 2.6); n = Math.ceil(n * this.share);
     for (let i = 0; i < n; i++) { const a = rnd(6.283), y = rnd(-.5, 1), q = r * rnd(.5, 1.1), L = life * rnd(.55, 1), late = life - L; this.sparkle.put(life, [at.x + Math.cos(a) * q, Math.max(.05, at.y + y * r * .8), at.z + Math.sin(a) * q, now.value + late], [at.x, at.y, at.z, 2.2], [c.r, c.g, c.b, .03 * rnd(.6, 1.4) * Math.max(1, r * .6)], [1, swirl, L, 1]); }
   }
+  /** Motes of light that leave one place and are drawn into another. */
+  stream(from: V3, to: V3, color: string, n: number, life = 1, size = 1) {
+    const c = hdr(color, 2.8); for (let i = 0; i < n; i++) { const L = life * rnd(.75, 1.15); this.sparkle.put(L, [from.x + rnd(-.1, .1), from.y + rnd(-.05, .12), from.z + rnd(-.1, .1), now.value], [to.x + rnd(-.25, .25), to.y + rnd(-.25, .25), to.z + rnd(-.25, .25), 1.6], [c.r, c.g, c.b, .045 * size * rnd(.6, 1.3)], [1, .5, L, 1]); }
+  }
   debris(at: V3, o: Bits) {
     const c = hdr(o.color), dir = o.dir?.clone().normalize(), many = Math.ceil(o.n * this.share);
     for (let i = 0; i < many; i++) {

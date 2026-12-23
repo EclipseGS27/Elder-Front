@@ -1,11 +1,12 @@
 // Draws the match: every creature, building and effect, a little behind the rules so that movement is smooth between steps.
 import { hudScale } from './hud';
 import * as THREE from 'three';
-import { BODY, BUILDS, FACTIONS, FINISH, OMENS, ROSTER, UNITS, modelOf,  type BuildKind, type Faction, type UnitType } from '../src/sim/data';
+import { BODY, BUILDS, FACTIONS, FINISH, OMENS, ROSTER, RULES, UNITS, modelOf,  type BuildKind, type Faction, type UnitType } from '../src/sim/data';
 import { LORE } from '../src/sim/lore';
 import { postAt } from '../src/sim/giants';
 import { T, type Build, type Ent, type Ev, type Gate, type Sim, type Unit, type Wall } from '../src/sim/sim';
 import { buildingMesh, gateDress, gateHole, gateMesh, glowOf, light as burn, walkingLeg } from './builds';
+import { pray, PEAK, type Work } from './chant';
 import { Chart, FAR, far, gateMark, houseMark, unitMark } from './table';
 import { Grip, LEFT, lay, type Hold } from './finish';
 import { barricade, flank, growth, post, wears } from './gear';
@@ -18,7 +19,7 @@ import { HUES, Strike, type Score } from './strikes';
 import { Vfx, noise, v3, type V3 } from './vfx';
 import { duck, play, sting, type Sfx } from './audio';
 
-interface Fig { u: Unit; root: THREE.Group; m?: Creature; px: number; py: number; x: number; y: number; ang: number; lift: number; dying: number; rise: number; tall: number; strike?: Strike; rate: number; bank: number; hold?: Hold; /** When the leap it is in began. */ hop?: number; arts: number }
+interface Fig { u: Unit; root: THREE.Group; m?: Creature; px: number; py: number; x: number; y: number; ang: number; lift: number; dying: number; rise: number; tall: number; strike?: Strike; rate: number; bank: number; hold?: Hold; /** When the leap it is in began. */ hop?: number; arts: number; /** The work its body shows, how far into it, its place in the ring, the round it is on, and how far its knees have lowered it. */ work?: Work; toil?: number; seat?: number; beat?: number; sunk?: number }
 /** Creatures of one kind and owner standing close together, seen from far above. */
 export interface Clump { t: UnitType; o: number; x: number; y: number; r: number; ids: number[]; hp: number; max: number; run: number }
 interface House { b: Build; root: THREE.Group; body: THREE.Group; legs?: THREE.Group[]; px: number; py: number; x: number; y: number; fall: number; lift: number; stamp: number; heat?: number; grown?: boolean }
@@ -134,13 +135,14 @@ export class View {
   private people(dt: number, k: number) {
     const s = this.s; for (const u of s.units) { if (this.figs.has(u.id)) continue; const root = new THREE.Group(), tall = UNITS[u.t].tall, f: Fig = { u, root, px: u.x, py: u.y, x: u.x, y: u.y, ang: Math.atan2(u.fx, u.fy), lift: UNITS[u.t].fly ? FLY : 0, dying: 0, rise: s.tick < 5 ? 0 : 1, tall, rate: 1, bank: 0, arts: 0 }; this.scene.add(root); this.figs.set(u.id, f); withModel(modelOf(u.t, u.o < 0 ? 'GC' : s.players[u.o].f), tall, RIM(u.o, s), (c) => { if (!this.figs.has(u.id) && !this.dead.includes(f)) return c.dispose(); f.m = c; root.add(c.root); const dye = DYE[u.t]; if (dye) c.dye(...dye); this.dress(f); }); }
     for (const [id, f] of this.figs) if (!s.ents.has(id)) { this.figs.delete(id); if (!f.dying) this.drop(f); }
-    for (const f of this.figs.values()) {
+    const seats = new Map<number, number>(); for (const f of this.figs.values()) {
       const u = f.u, d = UNITS[u.t]; if (f.m && u.o >= 0 && s.players[u.o].arts.length !== f.arts) this.dress(f); const seen = s.sees(this.me, u) && !u.away; f.root.visible = seen; if (!seen) { f.strike = undefined; continue; } const x = f.px + (f.x - f.px) * k, y = f.py + (f.y - f.py) * k, jump = Math.hypot(x - f.root.position.x, y - f.root.position.z), moved = Math.hypot(f.x - f.px, f.y - f.py) * T;
       const go = Math.atan2(u.fx, u.fy); let da = go - f.ang; da = Math.atan2(Math.sin(da), Math.cos(da)); f.ang += da * Math.min(1, dt * (d.god ? 3 : 8)); f.bank += ((d.fly ? -da * .5 : 0) - f.bank) * Math.min(1, dt * 4);
       if (f.rise > 0) f.rise = Math.max(0, f.rise - dt * (d.god ? .3 : 1.6)); const wet = !d.fly && s.landAt(u.x, u.y) === 1, dug = u.t === 'Cell', asleep = u.sleep > s.tick || u.stun > s.tick, lift = d.fly ? FLY + (d.tall > 4 ? .5 : 0) + Math.sin(this.clock * 1.7 + u.id) * .22 - (asleep ? 1.4 : 0) : wet ? -Math.min(1.7, .5 + f.tall * .22) : dug ? -f.tall * .62 : 0; f.lift += (lift - f.lift) * Math.min(1, dt * 5);
       if (u.hop > s.tick) f.hop ??= s.tick; else f.hop = undefined; const q = f.hop === undefined ? 0 : Math.max(0, Math.min(1, (s.tick + k - 1 - f.hop) / Math.max(1, u.hop - f.hop))), arc = 4 * q * (1 - q) * Math.min(4.5, f.hop === undefined ? 0 : (u.hop - f.hop) * .16), scared = u.broke ? 1 : 0;
       f.root.position.set(x + scared * Math.sin(this.clock * 47 + u.id) * .035, f.lift - f.rise * f.rise * f.tall * 1.05 + arc, y); f.root.rotation.set((asleep ? .16 * Math.sin(this.clock * 6 + u.id) : 0) + (arc ? (u.stun > s.tick ? -5.5 * q : .5 - q) : 0) - scared * .13, f.ang, f.bank + scared * .05 * Math.sin(this.clock * 31 + u.id), 'YXZ'); const grow = (1 + u.grow * .12) * u.size; f.root.scale.setScalar(grow); if (f.hold) { if (u.held <= s.tick) f.hold.k -= dt * 4; if (f.hold.k <= 0) f.hold = undefined; else lay(f, f.hold); }
       if (f.m && this.table < .995) { const mine = s.ally(u.o, this.me); f.m.ghost(mine && (u.hide > s.tick || dug) || u.copy > 0 && mine); f.m.stride(jump < 3 ? jump / f.tall : 0, dt); const slow = u.sleep > s.tick || u.stun > s.tick ? .25 : u.slow > s.tick ? .6 : 1 - .45 * u.doze; f.m.tick(dt * slow, moved < .1 && !u.fin && !u.held && !this.near(x, y, .8)); if (f.strike && !f.strike.tick(dt * f.rate)) f.strike = undefined;
+        if (d.worker) this.toil(f, dt, x, y, seats);
         if (u.zeal > s.tick && Math.random() < dt * 8) this.vfx.sparks(v3(x, .4, y), { n: 3, color: '#ffd27a', speed: .7, up: 1.6, fall: -1.5, life: .7, size: .05 });
         if (u.doze > 0 && Math.random() < dt * 9 * u.doze) this.vfx.smoke('ink', v3(x + (Math.random() - .5) * f.tall * .5, f.lift + f.tall * (.3 + Math.random() * .7), y + (Math.random() - .5) * f.tall * .5), { size: f.tall * .4, grow: 1.8, life: 1.8, color: '#07080f', alpha: .6, rise: .5, turn: Math.random() * 6 });
         if (u.t === 'Haunter' && Math.random() < dt * 14) this.vfx.smoke('ink', v3(x + (Math.random() - .5) * 5, .5 + Math.random() * f.tall * .5, y + (Math.random() - .5) * 5), { size: 3.4, grow: 1.7, life: 1.4, color: '#03040c', alpha: .7, rise: .5, turn: Math.random() * 6 });
@@ -152,6 +154,16 @@ export class View {
     for (const f of this.dead) { f.dying += dt; f.m?.tick(dt); const L = 1.7; if (f.dying > L) f.m?.fade(Math.min(1, (f.dying - L) / 1.1), RIM(f.u.o, s)); f.root.position.y += ((UNITS[f.u.t].fly ? .1 : 0) - f.root.position.y) * Math.min(1, dt * 4); if (f.dying > L + 1.1) { this.scene.remove(f.root); f.m?.dispose(); f.dying = 99; } } this.dead = this.dead.filter((f) => f.dying < 90);
   }
   private drop(f: Fig, how = 0) { if (how || !f.root.visible || this.dead.length > 40) { this.scene.remove(f.root); f.m?.dispose(); return; } f.dying = .001; f.m?.die(); f.strike = undefined; this.dead.push(f); }
+  /** An Acolyte at its work: praying at a Gate that pays for it, in the rite, or raising something. One more than a Gate can use only stands and waits. */
+  private toil(f: Fig, dt: number, x: number, y: number, seats: Map<number, number>) {
+    const s = this.s, u = f.u, o = u.ord, g = o.id ? s.ents.get(o.id) : undefined; let work: Work | undefined; if (g && u.o >= 0) {
+      if (g.e === 'g' && Math.hypot(g.x - u.x, g.y - u.y) < 3.7) { if (o.k === 'claim' && !g.hidden) work = 'raise'; else if (o.k === 'chant' && g.done >= 1 && !g.hidden) { const n = seats.get(g.id) ?? 0; seats.set(g.id, n + 1); if (n < RULES.chanters) work = 'chant'; } }
+      else if (g.e === 'b' && Math.hypot(g.x - u.x, g.y - u.y) < BUILDS[g.k].size * .72 + 1.6) work = o.k === 'ritual' ? 'rite' : o.k === 'build' ? 'raise' : undefined; }
+    if (work && (!f.work || f.toil! < .02)) f.work = work; const on = !!work && f.work === work && f.m!.calm; f.toil = Math.max(0, Math.min(1, (f.toil ?? 0) + (on ? dt * 1.7 : -dt * 3.4))); if (!f.toil) { f.work = undefined; return; } if (!f.work) return; if (f.m!.rest) { f.root.position.y -= f.sunk ?? 0; return; }
+    if (g) f.seat = Math.atan2(u.y - g.y, u.x - g.x) / 6.283 + .5; const w = f.toil * f.toil * (3 - 2 * f.toil), fac = s.players[u.o].f, up = f.root.position.y, n = pray({ root: f.root, tall: f.tall }, { rig: f.m!.rig, f: fac, work: f.work, t: this.clock, seat: f.seat ?? 0, w }), was = f.beat ?? n; f.beat = n; f.sunk = up - f.root.position.y; if (!g || w < .5 || !this.near(x, y, .9)) return;
+    const hue = HUES[fac], rich = f.work === 'rite' ? 2 : 1, big = Math.max(1, Math.min(2.6, this.zoom / 20)), hand = () => f.m!.bone(Math.random() < .5 ? 'L_Hand' : 'R_Hand', .03), to = v3(g.x, g.e === 'g' ? gateHole(fac).y : 5, g.y); if (Math.random() < dt * 11 * rich) this.vfx.stream(hand(), to, hue.c, 2, 1.1, big);
+    if (f.work !== 'raise' && Math.floor(n - PEAK[fac]) > Math.floor(was - PEAK[fac])) { const p = hand(); this.vfx.stream(p, to, hue.c, 12 * rich, .9, big); if (fac === 'BG') this.vfx.dust(v3(x + Math.sin(f.ang) * .5, 0, y + Math.cos(f.ang) * .5), .55, '#5b4438', 3); }
+  }
   private places(dt: number, k: number) {
     const s = this.s, bit = s.bit(this.me); for (const b of s.builds) if (!this.houses.has(b.id)) { const root = new THREE.Group(), body = buildingMesh(s.players[b.o].f, b.k); root.add(body); this.scene.add(root); this.houses.set(b.id, { b, root, body, px: b.x, py: b.y, x: b.x, y: b.y, fall: 0, lift: 0, stamp: this.clock }); }
     for (const [id, h] of this.houses) if (!s.ents.has(id)) { this.houses.delete(id); if (h.root.visible) this.ruins.push(h); else this.scene.remove(h.root); }
