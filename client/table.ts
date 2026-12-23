@@ -71,7 +71,6 @@ export class Chart {
 // ---------------------------------------------------------------- marks
 type Shape = 'disc' | 'blade' | 'eye' | 'wing' | 'bulk' | 'star' | 'drop';
 const KIND: Record<UnitType, Shape> = { Acolyte: 'disc', Pilgrim: 'disc', Cell: 'drop', HighPriest: 'eye', DeepOne: 'blade', Ghoul: 'blade', Undead: 'blade', Nightgaunt: 'wing', Fungi: 'wing', Byakhee: 'wing', FlyingPolyp: 'wing', HuntingHorror: 'wing', Shoggoth: 'bulk', Starspawn: 'bulk', DarkYoung: 'bulk', KingInYellow: 'eye', Cthulhu: 'star', Nyarlathotep: 'star', ShubNiggurath: 'star', Hastur: 'star', Dagon: 'bulk', Haunter: 'bulk', GnophKeh: 'bulk', Dweller: 'bulk' };
-export const SHAPES: [Shape, string][] = [['disc', 'Cultist'], ['blade', 'Fighter'], ['bulk', 'Big creature'], ['wing', 'Flyer'], ['eye', 'Caster'], ['star', 'God']];
 const poly = (g: CanvasRenderingContext2D, p: number[][], S: number) => { p.forEach(([x, y], i) => (i ? g.lineTo(x * S, y * S) : g.moveTo(x * S, y * S))); g.closePath(); };
 function outline(g: CanvasRenderingContext2D, s: Shape | 'house' | 'heart' | 'tower' | 'gate', S: number) {
   g.beginPath(); if (s === 'gate') { g.arc(0, 0, S * .9, 0, 6.2832); g.closePath(); g.moveTo(S * .46, 0); g.arc(0, 0, S * .46, 0, 6.2832, true); g.closePath(); } else if (s === 'disc') g.arc(0, 0, S * .62, 0, 7); else if (s === 'drop') { g.moveTo(0, -S * .8); g.quadraticCurveTo(S * .8, S * .2, 0, S * .62); g.quadraticCurveTo(-S * .8, S * .2, 0, -S * .8); g.closePath(); } else if (s === 'blade') { g.moveTo(-S * .74, -S * .62); g.quadraticCurveTo(0, -S * .84, S * .74, -S * .62); g.quadraticCurveTo(S * .7, S * .22, 0, S * .84); g.quadraticCurveTo(-S * .7, S * .22, -S * .74, -S * .62); g.closePath(); }
@@ -89,11 +88,10 @@ function mark(key: string, shape: Parameters<typeof outline>[1], color: string, 
   g.fillStyle = '#fff6d8'; g.strokeStyle = '#150d07'; g.lineWidth = S * .1; if (shape === 'eye' || shape === 'star') { const R = S * .34; g.beginPath(); g.moveTo(-R, 0); g.quadraticCurveTo(0, -R * 1.1, R, 0); g.quadraticCurveTo(0, R * 1.1, -R, 0); g.stroke(); g.fill(); g.beginPath(); g.arc(0, 0, R * .36, 0, 7); g.fillStyle = '#150d07'; g.fill(); }
   for (let i = 0; i < dots; i++) { const y = shape === 'eye' || shape === 'star' ? S * .5 : shape === 'wing' ? -S * .1 : -S * .02, x = (i - (dots - 1) / 2) * S * .4; g.beginPath(); g.arc(x, y, S * .135, 0, 7); g.fillStyle = '#fff6d8'; g.stroke(); g.fill(); } made.set(key, c); return c;
 }
-export const shapePic = (s: Shape) => mark(`how${s}`, s, '#7a5a34', 13, s === 'blade' || s === 'bulk' || s === 'wing' ? 1 : 0, true).toDataURL();
 /** Over the head of everyone running home. */
 export const runMark = () => mark('run', 'wing', '#f2ead2', 9, 0, true);
 const hueOf = (f: Faction | null) => (f ? FACTIONS[f].color : '#c8c2b0');
 /** Half its width on screen, and the picture. */
 export function unitMark(t: UnitType, f: Faction | null, own: boolean): [HTMLCanvasElement, number] { const d = UNITS[t], s = KIND[t], px = d.giant ? 18 : s === 'star' ? 23 : s === 'disc' || s === 'drop' ? 8.5 : 10 + Math.min(6, d.sup) * .85, dots = s === 'star' || s === 'disc' || s === 'drop' ? 0 : d.sup >= 6 ? 3 : d.sup >= 3 ? 2 : 1; const c = mark(`${t}${f}${own}`, s, hueOf(f), px, t === 'HighPriest' ? 0 : dots, own); return [c, c.width / 4]; }
 export function gateMark(f: Faction | null, own: boolean): [HTMLCanvasElement, number] { const c = mark(`g${f}${own}`, 'gate', hueOf(f), 13, 0, own); return [c, c.width / 4]; }
-export function houseMark(k: BuildKind, f: Faction, own: boolean): [HTMLCanvasElement, number] { const s = k === 'heart' ? 'heart' : k === 'ward' || k === 'eye' ? 'tower' : k === 'altar' ? 'star' : 'house', c = mark(`b${k}${f}${own}`, s, hueOf(f), k === 'heart' ? 17 : s === 'tower' ? 9 : 12.5, 0, own); return [c, c.width / 4]; }
+export function houseMark(k: BuildKind, f: Faction, own: boolean): [HTMLCanvasElement, number] { const s = k === 'heart' ? 'heart' : k === 'ward' ? 'tower' : k === 'altar' ? 'star' : 'house', c = mark(`b${k}${f}${own}`, s, hueOf(f), k === 'heart' ? 17 : s === 'tower' ? 9 : 12.5, 0, own); return [c, c.width / 4]; }

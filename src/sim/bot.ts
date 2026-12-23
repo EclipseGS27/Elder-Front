@@ -2,9 +2,9 @@
 import { BUILDS, GIANT, OMENS, RULES, UNITS, buildCost, type BuildKind, type UnitType } from './data';
 import { T, dist, type Build, type Ent, type Gate, type Sim, type Unit } from './sim';
 import { TRICKS } from './tricks';
-import { whyPost, hasGiant } from './giants';
+import { hasGiant } from './giants';
 import { wisdom } from './lore';
-import { able, canSurface, cellOf, omenLevel, pilgrims, reserveSup, stepOf, waiting, whyLevel, whySurface } from './ways';
+import { able, canSurface, cellOf, pilgrims, reserveSup, waiting, whySurface } from './ways';
 export type Level = 'easy' | 'normal' | 'hard';
 /** What a bot remembers between looks. Plain data, so it can be saved. */
 export interface Mind { level: Level; plan: string; target: number; wave: number; fell: number; next: number; /** Who is out on the attack. */ band: number[]; home: number }
@@ -22,8 +22,6 @@ export function think(s: Sim, p: number) {
   const seen = s.units.filter((u) => !s.ally(u.o, p) && s.sees(p, u) && u.hp > 0 && !u.away), order = (us: Unit[], o: Parameters<typeof s.give>[1]) => { if (us.length) s.send({ p, c: 'order', u: us.map((u) => u.id), o }); };
   const altar = builds.find((b) => b.k === 'altar'), ritual = altar && altar.ritual > 0, wise = wisdom(s, p);
 
-  if (me.dream && sec >= 14) s.send({ p, c: 'dream', i: Math.min(2, Math.floor(s.rnd() * 3)) });
-
   // ---- cultists: chant, claim, raise buildings, hide from raids
   const count = new Map<number, number>(); for (const u of workers) if (u.ord.id && (u.ord.k === 'chant' || u.ord.k === 'claim')) count.set(u.ord.id, (count.get(u.ord.id) ?? 0) + 1);
   const danger = (x: number, y: number, r: number) => seen.filter((u) => u.t !== 'Acolyte' && !UNITS[u.t].meek && Math.sqrt((u.x - x) ** 2 + (u.y - y) ** 2) < r);
@@ -38,38 +36,33 @@ export function think(s: Sim, p: number) {
   if (workers.some((u) => u.ord.k === 'claim' && s.ents.get(u.ord.id!)?.o === -1)) saving = RULES.gateCost;
 
   // ---- buildings
-  const done = gates.filter((g) => g.done >= 1).length, out = f === 'CC' ? pilgrims(s, p) : [], has = (k: BuildKind) => builds.filter((b) => b.k === k).length + me.ready.filter((r) => r === k).length + (me.prep?.k === k ? 1 : 0) + out.filter((u) => u.load === k).length, room = builds.length - 1 + out.length < RULES.feeds * Math.max(1, done);
-  const list: [BuildKind, boolean][] = [['shrine', !has('shrine')], ['den', !has('den')], ['ward', !has('ward') && sec > 100], ['pit', !has('pit') && done >= 2], ['reliquary', !has('reliquary') && wise >= 1 && sec > 170], ['signature', !has('signature') && has('pit') > 0], ['altar', !has('altar') && wise >= RULES.ritualAt - 1 && has('reliquary') > 0], ['den', has('den') < 2 && done >= 3 && has('pit') > 0], ['pit', has('pit') < 2 && done >= 4 && has('altar') > 0], ['eye', has('eye') < Math.min(3, done) && has('pit') > 0 && sec > 240], ['ward', has('ward') < (has('altar') ? done * 2 : 2) && has('pit') > 0 && sec > 240]];
-  const pick = list.find(([k, want]) => want && (!BUILDS[k].needs || s.owns(p, BUILDS[k].needs!)) && !whyLevel(s, p, k) && !s.lineBusy(p, BUILDS[k].line)); let wanted = 0;
-  if (f === 'GC' && me.ready.length) place(s, p, me.ready[0], gates, home);
-  if (pick && room && heart) { const k = pick[0], c = buildCost(k, f); if (me.power - saving >= c) { if (f === 'GC') s.send({ p, c: 'prep', k }); else place(s, p, k, gates, home); } else if (k !== 'ward' && k !== 'eye') wanted = c; }
-  // ---- advancing: each faction in its own way
-  const steps = f === 'YS' ? (has('den') && (me.act < 2 || wise > 2) ? [{ id: 0, n: stepOf(s, p) }] : []) : builds.filter((b) => (f === 'GC' ? b.k === 'heart' && s.owns(p, 'den') && (b.level < 2 || s.owns(p, 'pit')) : f === 'CC' ? b.k === 'pit' : b.k === 'den' && cultists(s, p) > 9)).map((b) => ({ id: b.id, n: stepOf(s, p, b) })), step = steps.find((x) => x.n && !x.n.k);
-  if (step?.n && done >= 2 && !wanted) { if (f === 'BG' ? s.rnd() < .15 : me.power - saving >= step.n.cost) s.send({ p, c: 'advance', id: step.id }); else if (f !== 'BG') wanted = step.n.cost; }
+  const done = gates.filter((g) => g.done >= 1).length, out = f === 'CC' ? pilgrims(s, p) : [], has = (k: BuildKind) => builds.filter((b) => b.k === k).length + out.filter((u) => u.load === k).length, room = builds.length - 1 + out.length < RULES.feeds * Math.max(1, done);
+  const raising = f === 'CC' ? out.length > 1 : builds.filter((b) => b.done < 1).length > 1;
+  const list: [BuildKind, boolean][] = [['shrine', !has('shrine')], ['den', !has('den')], ['ward', !has('ward') && sec > 100], ['pit', !has('pit') && done >= 2], ['signature', !has('signature') && has('pit') > 0], ['altar', !has('altar') && wise >= RULES.ritualAt - 1 && has('pit') > 0], ['den', has('den') < 2 && done >= 3 && has('pit') > 0], ['pit', has('pit') < 2 && done >= 4 && has('altar') > 0], ['ward', has('ward') < (has('altar') ? done * 2 : 2) && has('pit') > 0 && sec > 240]];
+  const pick = list.find(([k, want]) => want && (!BUILDS[k].needs || s.owns(p, BUILDS[k].needs!)) && (f === 'BG' || !raising)); let wanted = 0;
+  if (pick && room && heart) { const k = pick[0], c = buildCost(k, f); if (me.power - saving >= c) place(s, p, k, gates, home); else if (k !== 'ward') wanted = c; }
   if (f === 'CC' && me.power - saving > 90 && workers.length > 6 && !ritual && !workers.some((u) => u.ord.k === 'cell') && s.units.filter((u) => u.o === p && u.t === 'Cell').length < RULES.cellMost) { const bit = s.bit(p), g = s.gates.filter((g) => g.o >= 0 && g.done >= 1 && !s.ally(g.o, p) && (g.known & bit || sec > 150) && cellOf(s, g)?.o !== p && !danger(g.x, g.y, 12).length).sort((a, b) => dist(a, home) - dist(b, home) || a.id - b.id)[0], u = g && workers.filter((u) => u.ord.k === 'chant' || u.ord.k === 'idle').sort((a, b) => dist(a, g) - dist(b, g) || a.id - b.id)[0]; if (g && u && s.rnd() < .3) s.send({ p, c: 'trick', u: [u.id], x: g.x, y: g.y, id: g.id }); }
   if (m.level !== 'easy' && !s.whyRitual(p) && army.length > 5) s.send({ p, c: 'ritual' }); const awaking = altar && wise >= RULES.ritualAt && !ritual && altar.done >= 1 && m.level !== 'easy' && s.whyRitual(p).endsWith('Power') && done >= 3;
 
-  // ---- secrets and Gate posts
+  // ---- secrets
   if (me.offer.length) s.send({ p, c: 'learn', id: me.offer[Math.floor(s.rnd() * me.offer.length)] });
-  if (m.level !== 'easy' && done >= 3 && !wanted && me.power - saving > RULES.postCost[0] + 120 && !gates.some((g) => g.postUp)) { const cx = s.map.w / 2, cy = s.map.h / 2, g = gates.filter((g) => g.done >= 1 && g.post < (sec > 480 ? 2 : 1) && !danger(g.x, g.y, 16).length).sort((a, b) => a.post - b.post || dist(a, { x: cx, y: cy }) - dist(b, { x: cx, y: cy }) || a.id - b.id)[0]; if (g && !whyPost(s, p, g)) s.send({ p, c: 'post', id: g.id }); }
 
   // ---- summoning
   const spare = me.power - saving - (wanted && army.length > 4 ? wanted : 0) - (awaking && army.length > 8 ? 9999 : 0), coming: { t: UnitType }[] = [...s.circles.filter((c) => c.o === p), ...me.deep], wish = Math.min(4 * done + 2, m.level === 'easy' ? 12 : 26), cults = workers.length + coming.filter((c) => c.t === 'Acolyte').length; let purse = spare;
-  const call = (t: UnitType, near: { x: number; y: number }) => { const many = f === 'BG' && UNITS[t].from !== 'shrine' ? builds.filter((b) => able(s, b, t)).length : 1; if (coming.filter((c) => UNITS[c.t].from === UNITS[t].from).length > 2 * many || s.whyUnit(p, t) || purse < s.unitCost(p, t)) return false; if ((f === 'GC' && t !== 'Acolyte') || (f === 'BG' && UNITS[t].from !== 'shrine')) { s.send({ p, c: 'summon', t, x: home.x, y: home.y }); purse -= s.unitCost(p, t) * many; return true; } for (let i = 0; i < 14; i++) { const x = near.x + (s.rnd() - .5) * 18, y = near.y + (s.rnd() - .5) * 18; if (s.canCircle(p, x, y)) { s.send({ p, c: 'summon', t, x, y }); purse -= s.unitCost(p, t); return true; } } return false; };
-  if (cults < wish) { const g = gates.filter((g) => g.done >= 1).sort((a, b) => (count.get(a.id) ?? 0) - (count.get(b.id) ?? 0) || a.id - b.id)[0]; if (g) call('Acolyte', g); }
+  const call = (t: UnitType) => { const many = f === 'BG' && UNITS[t].from !== 'shrine' ? builds.filter((b) => able(s, b, t)).length : 1; if (coming.filter((c) => UNITS[c.t].from === UNITS[t].from).length > 2 * many || s.whyUnit(p, t) || purse < s.unitCost(p, t)) return false; s.send({ p, c: 'summon', t }); purse -= s.unitCost(p, t) * many; return true; };
+  if (cults < wish) call('Acolyte');
   if (cults >= Math.min(wish, 5)) for (let k = 0; k < 2; k++) {
-    const have = (t: UnitType) => army.filter((u) => u.t === t).length + coming.filter((c) => c.t === t).length, want = WANT[f].filter(([t]) => builds.some((b) => able(s, b, t)) && (t !== 'KingInYellow' || !have(t)) && (t !== GIANT[f] || (m.level !== 'easy' && wise >= RULES.giantAt && army.length > 5 && !hasGiant(s, p) && me.sup + UNITS[t].sup <= me.supMax))).sort((a, b) => (have(a[0]) + .5) * UNITS[a[0]].sup / a[1] - (have(b[0]) + .5) * UNITS[b[0]].sup / b[1]); if (!want.length) break; if (!call(want[0][0], home) && me.sup + 6 < me.supMax && want[1] && purse > s.unitCost(p, want[0][0])) call(want[1][0], home);
+    const have = (t: UnitType) => army.filter((u) => u.t === t).length + coming.filter((c) => c.t === t).length, want = WANT[f].filter(([t]) => builds.some((b) => able(s, b, t)) && (t !== 'KingInYellow' || !have(t)) && (t !== GIANT[f] || (m.level !== 'easy' && wise >= RULES.giantAt && army.length > 5 && !hasGiant(s, p) && me.sup + UNITS[t].sup <= me.supMax))).sort((a, b) => (have(a[0]) + .5) * UNITS[a[0]].sup / a[1] - (have(b[0]) + .5) * UNITS[b[0]].sup / b[1]); if (!want.length) break; if (!call(want[0][0]) && me.sup + 6 < me.supMax && want[1] && purse > s.unitCost(p, want[0][0])) call(want[1][0]);
   }
 
   // ---- Great Cthulhu's reserve: up beside whatever is under attack, or by the enemy when the tide is high
   if (f === 'GC' && !whySurface(s, p)) { const sup = waiting(s, p).reduce((n, d) => n + UNITS[d.t].sup, 0), hurt = [...builds, ...gates].find((b) => danger(b.x, b.y, 15).some((u) => UNITS[u.t].dps > 5)), prey = s.high ? aim(s, p, home) : undefined;
     const spot = (c: { x: number; y: number }, r: number) => { let best: [number, number] | null = null, bd = 1e9; for (let i = 0; i < 50; i++) { const x = c.x + (s.rnd() - .5) * r * 2, y = c.y + (s.rnd() - .5) * r * 2, d = (x - c.x) ** 2 + (y - c.y) ** 2; if (d < bd && canSurface(s, p, x, y)) { bd = d; best = [x, y]; } } if (best) s.send({ p, c: 'surface', x: best[0], y: best[1] }); return !!best; };
-    if (hurt) { if (!spot(hurt, 14)) spot(home, 11); } else if (sup >= 10 && prey && spot(prey, 30)) { /* they come up on the enemy's shore */ } else if (sup >= 18 || reserveSup(s, p) >= RULES.reserve - 3 || (s.high && sup >= 8)) spot(home, 11); }
+    if (hurt) { if (!spot(hurt, 14)) spot(home, 11); } else if (sup >= 10 && prey && spot(prey, 30)) { /* they come up on the enemy's shore */ } else if (sup >= 18 || reserveSup(s, p) >= 21 || (s.high && sup >= 8)) spot(home, 11); }
   // ---- the army: defend first, then attack in waves, and run when it goes badly
   const wild = seen.find((u) => u.t === 'Cell'); if (wild) order(army.filter((u) => u.ord.k !== 'attack').sort((a, b) => dist(a, wild) - dist(b, wild) || a.id - b.id).slice(0, 2), { k: 'attack', id: wild.id });
   const fight = army.filter((u) => (u.t !== 'HighPriest' || army.length > 3) && u.ord.k !== 'attack'), strength = might(fight), hit: Ent | undefined = [...builds, ...gates].find((b) => danger(b.x, b.y, 15).some((u) => UNITS[u.t].dps > 5));
   const rite = s.builds.find((b) => b.ritual > 0 && !s.ally(b.o, p)); const all = me.sup > me.supMax * .82 && (f !== 'GC' || s.high || me.power > 500);
-  const block = m.plan === 'attack' && m.level !== 'easy' ? s.walls.find((w) => fight.some((u) => dist(u, w) < 12)) : undefined; if (block && !fight.some((u) => danger(u.x, u.y, 12).length)) order(fight.filter((u) => dist(u, block) < 14 && UNITS[u.t].range < 4).slice(0, 4), { k: 'attack', id: block.id });
   if (hit) { const foes = danger(hit.x, hit.y, 20), t = foes[0]; if (m.plan !== 'defend') { m.plan = 'defend'; } order(fight.filter((u) => dist(u, t) < 60 || m.level !== 'easy').filter((u) => u.ord.k !== 'amove' || dist({ x: u.ord.x!, y: u.ord.y! }, t) > 8), { k: 'amove', x: t.x, y: t.y }); }
   else {
     if (m.plan === 'defend') m.plan = '';
@@ -89,19 +82,18 @@ export function think(s: Sim, p: number) {
   // ---- tricks and Omens
   for (const u of mine) { const t = TRICKS[u.t]; if (!t || !s.trickReady(u) || s.rnd() > pace.tricks) continue; const a = t.ai(s, u); if (a) s.send({ p, c: 'trick', u: [u.id], ...a }); }
   if (pace.omens) OMENS[f].forEach((o, i) => {
-    if (s.whyOmen(p, i)) return; const good = f + i === 'BG0', group = good ? fight.filter((u) => u.hp < u.max * .65) : seen.filter((u) => !UNITS[u.t].god && u.t !== 'Acolyte'); let best: Unit | null = null, bn = 0; for (const u of group) { const n = might(group.filter((v) => dist(u, v) < o.r[Math.max(1, omenLevel(s, p, i)) - 1])); if (n > bn) { bn = n; best = u; } }
+    if (s.whyOmen(p, i)) return; const good = f + i === 'BG0', group = good ? fight.filter((u) => u.hp < u.max * .65) : seen.filter((u) => !UNITS[u.t].god && u.t !== 'Acolyte'); let best: Unit | null = null, bn = 0; for (const u of group) { const n = might(group.filter((v) => dist(u, v) < o.r)); if (n > bn) { bn = n; best = u; } }
     if (f + i === 'YS0' || f + i === 'GC0') return; if (f + i === 'CC0') { const t = m.plan === 'attack' ? s.builds.find((b) => b.k === 'ward' && !s.ally(b.o, p) && s.sees(p, b) && army.some((u) => dist(u, b) < 18)) : undefined; if (t) s.send({ p, c: 'omen', i, x: t.x, y: t.y }); return; }
     if (rite && i === 2 && f === 'CC' && s.lit(p, rite.x, rite.y)) { s.send({ p, c: 'omen', i, x: rite.x, y: rite.y }); return; } if (best && bn >= (i === 2 ? 14 : 8) && fight.some((u) => dist(u, best!) < 16)) s.send({ p, c: 'omen', i, x: best.x, y: best.y });
   });
 }
-const cultists = (s: Sim, p: number) => s.units.reduce((n, u) => n + (u.o === p && u.t === 'Acolyte' ? 1 : 0), 0);
 /** What to attack: a ritual before anything, then the nearest enemy Gate or building it knows about. */
 function aim(s: Sim, p: number, from: { x: number; y: number }, rite?: Build): Gate | Build | undefined {
   if (rite) return rite; const bit = s.bit(p), list: (Gate | Build)[] = [...s.gates.filter((g) => g.o >= 0 && !s.ally(g.o, p) && (g.known & bit)), ...s.builds.filter((b) => !s.ally(b.o, p) && (b.known & bit))], score = (e: Gate | Build) => dist(e, from) * (e.e === 'g' ? .8 : 1.2);
   if (list.length) return list.sort((a, b) => score(a) - score(b) || a.id - b.id)[0]; return s.gates.filter((g) => g.o >= 0 && !s.ally(g.o, p)).sort((a, b) => dist(a, from) - dist(b, from) || a.id - b.id)[0];
 }
 function place(s: Sim, p: number, k: BuildKind, gates: Gate[], home: { x: number; y: number }) {
-  const guard = BUILDS[k].line === 'guard', own = (g: Gate) => s.builds.filter((b) => b.o === p && b.k === k && dist(b, g) < 16).length, ok = gates.filter((g) => g.done >= 1), g = guard ? ok.sort((a, b) => own(a) - own(b) || dist(b, home) - dist(a, home) || a.id - b.id)[0] : ok.sort((a, b) => dist(a, home) - dist(b, home) || a.id - b.id)[0]; if (!g) return;
+  const guard = !!BUILDS[k].guard, own = (g: Gate) => s.builds.filter((b) => b.o === p && b.k === k && dist(b, g) < 16).length, ok = gates.filter((g) => g.done >= 1), g = guard ? ok.sort((a, b) => own(a) - own(b) || dist(b, home) - dist(a, home) || a.id - b.id)[0] : ok.sort((a, b) => dist(a, home) - dist(b, home) || a.id - b.id)[0]; if (!g) return;
   const gap = BUILDS[k].size / 2 + 1.5, cx = s.map.w / 2, cy = s.map.h / 2; let best: [number, number] | null = null, bs = 1e9;
   for (let i = 0; i < 48; i++) { const c = guard || (i % 3 && k !== 'altar' && k !== 'pit') ? g : home, x = c.x + (s.rnd() - .5) * (guard ? 24 : 46), y = c.y + (s.rnd() - .5) * (guard ? 24 : 46), [a, b] = s.snap(k, x, y); if (!s.fits(p, k, a, b)) continue; if (s.builds.some((q) => Math.abs(q.x - a) < BUILDS[q.k].size / 2 + gap && Math.abs(q.y - b) < BUILDS[q.k].size / 2 + gap)) continue; const v = guard ? Math.sqrt((a - cx) ** 2 + (b - cy) ** 2) : -Math.sqrt((a - cx) ** 2 + (b - cy) ** 2) * .3 + dist({ x: a, y: b }, home); if (v < bs) { bs = v; best = [a, b]; } }
   if (best) s.send({ p, c: 'build', k, x: best[0], y: best[1] });
