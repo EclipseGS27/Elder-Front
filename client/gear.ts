@@ -1,4 +1,4 @@
-// What Forbidden Lore grows on a body, a building or a Gate, the walls of a Gate post, and barricades.
+// What a secret grows on a body, a building or a Gate, the walls of a Gate post, and barricades.
 // All sculpted and painted by tools/sculpt (WALL.py and GEAR.py); this file only loads the pieces and puts them in place.
 import * as THREE from 'three';
 import { blobs, loader } from './gltf';

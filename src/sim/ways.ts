@@ -1,8 +1,10 @@
 // What makes the four factions different: how each one earns, builds, advances, makes creatures and heals.
 // The rules they share live in sim.ts. Same promises here: no clock, no Math.random, nothing browsers disagree about.
-import { BUILDS, GOD, LEVEL, OMENS, ROMAN, RULES, STEP, UNITS, type BuildKind, type UnitType } from './data';
+import { BUILDS, GOD, LEVEL, OMEN_AT, OMEN_GROW, ROMAN, RULES, STEP, UNITS, type BuildKind, type UnitType } from './data';
 import { S2, T, dist, type Build, type Gate, type Sim, type Unit } from './sim';
 import { postAt } from './giants';
+import { wisdom } from './lore';
+import { TRICKS } from './tricks';
 
 /** A creature of Great Cthulhu waiting under the water. It is ready once at reaches time. */
 export interface Brew { id: number; t: UnitType; at: number; time: number; by: number }
@@ -42,31 +44,24 @@ export function applaud(s: Sim, u: Unit) {
 export function levelOf(s: Sim, b: Build): number { const p = s.players[b.o]; if (p.f === 'YS') return p.act; if (p.f !== 'BG') return b.level; const a = agedFor(s, b); return b.done < 1 ? 1 : a >= STEP.BG.time[1] ? 3 : a >= STEP.BG.time[0] ? 2 : 1; }
 /** Seconds a Black Goat building has grown, counting what it was fed. */
 export const agedFor = (s: Sim, b: Build) => (b.done < 1 ? 0 : (s.tick - b.born) / T + b.fed);
-/** How deep Great Cthulhu's water runs here. */
-export const depthAt = (s: Sim, o: number, x: number, y: number) => s.builds.reduce((n, b) => (b.o === o && (b.k === 'heart' || b.k === 'signature') && b.done >= 1 && !b.walk && near2(b, x, y, RULES.depthR) ? Math.max(n, b.level) : n), 1);
 /** The best level the whole faction has reached. */
-export function reach(s: Sim, o: number): number { const p = s.players[o]; if (p.f === 'YS') return p.act; const l = s.builds.filter((b) => b.o === o && b.done >= 1 && (p.f === 'GC' ? b.k === 'heart' || b.k === 'signature' : p.f === 'BG' ? b.k === 'den' : b.k === 'den' || b.k === 'pit')); return l.reduce((n, b) => Math.max(n, levelOf(s, b)), 1); }
+export function reach(s: Sim, o: number): number { const p = s.players[o]; if (p.f === 'YS') return p.act; const l = s.builds.filter((b) => b.o === o && b.done >= 1 && (p.f === 'GC' ? b.k === 'heart' : p.f === 'BG' ? b.k === 'den' : b.k === 'den' || b.k === 'pit')); return l.reduce((n, b) => Math.max(n, levelOf(s, b)), 1); }
 export const need = (s: Sim, o: number, k: UnitType | BuildKind) => LEVEL[s.players[o].f][k] ?? 1;
 export function whyLevel(s: Sim, o: number, k: UnitType | BuildKind): string { const n = need(s, o, k), f = s.players[o].f; return n <= reach(s, o) ? '' : f === 'BG' ? `Needs a Den of ${STEP.BG.time[n - 2] === 90 ? '90 seconds' : '4 minutes'}` : f === 'CC' ? (k === 'altar' ? 'Needs a Den or Pit at level III' : 'Needs a Pit at level II') : `Needs ${STEP[f].name} ${ROMAN[n]}`; }
 /** Can this building bring forth this creature? */
-export function able(s: Sim, b: Build, t: UnitType): boolean { const f = s.players[b.o].f, n = need(s, b.o, t); if (b.k !== UNITS[t].from || b.done < 1 || b.walk) return false; return n <= 1 || (f === 'GC' ? depthAt(s, b.o, b.x, b.y) : f === 'CC' ? b.level : f === 'BG' && b.k === 'den' ? levelOf(s, b) : reach(s, b.o)) >= n; }
+export function able(s: Sim, b: Build, t: UnitType): boolean { const f = s.players[b.o].f, n = need(s, b.o, t); if (b.k !== UNITS[t].from || b.done < 1 || b.walk) return false; return n <= 1 || (f === 'CC' ? b.level : f === 'BG' && b.k === 'den' ? levelOf(s, b) : reach(s, b.o)) >= n; }
 export interface Step { name: string; to: number; cost: number; time: number; why: string; /** 0 to 1 while it is under way. */ k: number }
 /** The next step up for a building, or for the whole faction where that is how it works. Null when there is nothing left to buy. */
 export function stepOf(s: Sim, o: number, b?: Build | null): Step | null {
   const p = s.players[o], d = STEP[p.f]; if (p.f === 'YS') { if (p.act >= 3) return null; const cost = Math.max(0, d.cost[p.act - 1] - RULES.actOff * p.watched); return { name: `Act ${ROMAN[p.act + 1]}`, to: p.act + 1, cost, time: 0, k: 0, why: p.power < cost ? 'Not enough Power' : '' }; }
   if (!b || b.o !== o || b.done < 1) return null;
   if (p.f === 'BG') { const l = levelOf(s, b); if (b.k !== 'den' || l >= 3) return null; const a = agedFor(s, b), from = l > 1 ? d.time[0] : 0; return { name: `Age ${ROMAN[l + 1]}`, to: l + 1, cost: 0, time: Math.ceil(d.time[l - 1] - a), k: (a - from) / (d.time[l - 1] - from), why: s.units.some((u) => u.o === o && u.t === 'Acolyte' && !u.copy) ? '' : 'Needs an Acolyte to feed it' }; }
-  if (p.f === 'GC' ? b.k !== 'heart' && b.k !== 'signature' : b.k !== 'den' && b.k !== 'pit') return null; if (b.level >= 3) return null; const cost = d.cost[b.level - 1], time = d.time[b.level - 1];
+  if (p.f === 'GC' ? b.k !== 'heart' : b.k !== 'den' && b.k !== 'pit') return null; if (b.level >= 3) return null; const cost = d.cost[b.level - 1], time = d.time[b.level - 1];
   return { name: `${d.name} ${ROMAN[b.level + 1]}`, to: b.level + 1, cost, time, k: b.up ? 1 - (b.up - s.tick) / (time * T) : 0, why: b.up ? 'Already under way' : b.walk ? 'Not while it walks' : p.power < cost ? 'Not enough Power' : '' };
 }
 export function advance(s: Sim, o: number, id: number) {
   const p = s.players[o], e = s.ents.get(id), b = e?.e === 'b' ? e : null, n = stepOf(s, o, b); if (!n || n.why) return; p.power -= n.cost;
   if (p.f === 'YS') { p.act++; p.watched = 0; s.ev.push({ k: 'level', o, n: p.act }); } else if (p.f === 'BG') { const u = s.units.filter((u) => u.o === o && u.t === 'Acolyte' && !u.copy && !['ritual', 'claim', 'feed'].includes(u.ord.k)).sort((a, c) => dist(a, b!) - dist(c, b!) || a.id - c.id)[0]; if (u) { u.q = []; s.give(u, { k: 'feed', id }); } } else b!.up = s.tick + n.time * T;
-}
-/** A High Priest of the Crawling Chaos who stays unseen beside an enemy Reliquary steals a level. */
-function spy(s: Sim, u: Unit) {
-  const b = s.builds.find((b) => b.k === 'reliquary' && b.done >= 1 && !s.ally(b.o, u.o) && !(b.robbed & s.bit(u.o)) && near2(b, u.x, u.y, RULES.theftR)); if (!b || (u.seen & s.bit(b.o))) { u.spy = 0; return; } if (++u.spy < RULES.theft) return; u.spy = 0; b.robbed |= s.bit(u.o);
-  const mine = s.builds.filter((c) => c.o === u.o && c.done >= 1 && (c.k === 'pit' || c.k === 'den') && c.level < 3).sort((a, c) => (a.k === c.k ? a.level - c.level : a.k === 'pit' ? -1 : 1) || a.id - c.id)[0]; if (mine) { mine.level++; mine.up = 0; s.ev.push({ k: 'level', o: u.o, n: mine.level, id: mine.id, x: mine.x, y: mine.y, t: 'stolen' }); s.ev.push({ k: 'robbed', o: b.o, x: b.x, y: b.y, id2: u.o }); }
 }
 
 // ------------------------------------------------------------------ making creatures
@@ -82,7 +77,7 @@ export function surface(s: Sim, o: number, x: number, y: number) { if (s.players
 const RINGS: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [.7, .7], [-.7, .7], [.7, -.7], [-.7, -.7]];
 function below(s: Sim, o: number) {
   const p = s.players[o];
-  for (const d of p.deep) if (!d.by && !d.time) { const b = s.builds.find((b) => b.o === o && !b.busy && b.on && able(s, b, d.t)); if (b) { b.busy = d.id; d.by = b.id; d.time = (UNITS[d.t].time + 1) * T; } } else if (d.by && d.at < d.time) { d.at += s.starved(o) ? .5 : 1; if (d.at >= d.time) { const b = s.ents.get(d.by); if (b?.e === 'b') b.busy = 0; d.by = 0; s.ev.push({ k: 'below', o, t: d.t }); } }
+  for (const d of p.deep) if (!d.by && !d.time) { const b = s.builds.find((b) => b.o === o && !b.busy && b.on && able(s, b, d.t)); if (b) { b.busy = d.id; d.by = b.id; d.time = (UNITS[d.t].time + 1) * T; } } else if (d.by && d.at < d.time) { d.at++; if (d.at >= d.time) { const b = s.ents.get(d.by); if (b?.e === 'b') b.busy = 0; d.by = 0; s.ev.push({ k: 'below', o, t: d.t }); } }
   if (p.boil && p.boil.at <= s.tick) { const { x, y } = p.boil, up = waiting(s, o).sort((a, b) => UNITS[b.t].sup - UNITS[a.t].sup || a.id - b.id); p.boil = null; up.forEach((d, i) => { const r = ((i + 7) / 8 | 0) * 2.6, [a, b] = i ? RINGS[1 + (i - 1) % 8] : RINGS[0]; let X = x + a * r, Y = y + b * r; if (s.shut(X, Y)) { X = x; Y = y; } const u = s.addUnit(d.t, o, X, Y); s.ev.push({ k: 'rise', id: u.id, x: X, y: Y, o, t: d.t }); }); p.deep = p.deep.filter((d) => !up.includes(d)); s.count(); s.ev.push({ k: 'surged', x, y, o, n: up.length }); }
 }
 /** A free place for a circle beside a building. */
@@ -104,12 +99,10 @@ export function unfold(s: Sim, u: Unit) { const k = u.load!, [a, b] = s.snap(k, 
 export const pilgrims = (s: Sim, o: number) => s.units.filter((u) => u.o === o && u.t === 'Pilgrim' && u.hp > 0);
 
 // ------------------------------------------------------------------ gods and Omens
-export function omenLevel(s: Sim, o: number, i: number): number { const p = s.players[o], n = OMENS[p.f][i].books.filter((b) => p.books.includes(b)).length; return n === 2 && p.woke ? 3 : n; }
-/** Nyarlathotep fights with his own Spellbooks and his strongest rival's. */
-export const masks = (s: Sim, o: number) => s.players[o].books.length + s.players.reduce((n, q, i) => (s.ally(i, o) ? n : Math.max(n, q.books.length)), 0);
-/** Is the King in Yellow at one of his own Gates? */
-export const court = (s: Sim, o: number) => { const k = s.units.find((u) => u.o === o && u.t === 'KingInYellow' && u.hp > 0 && !u.copy); return !k ? 'none' : s.gates.some((g) => g.o === o && g.done >= 1 && dist(g, k) < 7) ? 'here' : 'away'; };
-export function strength(s: Sim, u: Unit): number { return u.t === 'Hastur' && u.o >= 0 ? Math.min(180, 100 + Math.floor(s.players[u.o].seen / 3)) / UNITS.Hastur.dps : u.t === 'Nyarlathotep' && u.o >= 0 && !u.copy ? 1 + .08 * masks(s, u.o) : 1; }
+export function omenLevel(s: Sim, o: number, i: number): number { const n = wisdom(s, o); return n < OMEN_AT[i] ? 0 : s.players[o].woke ? 3 : n >= OMEN_AT[i] + OMEN_GROW ? 2 : 1; }
+/** Nyarlathotep fights with his own secrets and his wisest rival's. */
+export const masks = (s: Sim, o: number) => wisdom(s, o) + s.players.reduce((n, _q, i) => (s.ally(i, o) ? n : Math.max(n, wisdom(s, i))), 0);
+export function strength(s: Sim, u: Unit): number { return u.t === 'Hastur' && u.o >= 0 ? Math.min(180, 100 + Math.floor(s.players[u.o].seen / 3)) / UNITS.Hastur.dps : u.t === 'Nyarlathotep' && u.o >= 0 && !u.copy ? 1 + Math.min(1, .04 * masks(s, u.o)) : 1; }
 
 // ------------------------------------------------------------------ once a second, and every step
 /** What a creature heals this second. Nobody heals just by standing at home. */
@@ -119,7 +112,7 @@ export function mend(s: Sim, u: Unit): number {
   if (f === 'BG' && !UNITS[u.t].worker && u.hp < u.max * .75) { const i = s.corpses.findIndex((c) => near2(c, u.x, u.y, 3.5)); if (i >= 0) { s.corpses.splice(i, 1); s.players[u.o].n.ate++; return Math.min(170, u.max * .4); } } return 0;
 }
 export function everySecond(s: Sim) {
-  for (const u of [...s.units]) { if (u.hp <= 0) continue; if (u.t === 'HighPriest' && u.o >= 0 && s.players[u.o].f === 'CC') spy(s, u);
+  for (const u of [...s.units]) { if (u.hp <= 0) continue;
     if (u.crumble) { if (u.brood !== 4 && (s.units.some((k) => k.o === u.o && k.t === 'KingInYellow' && k.hp > 0 && near2(k, u.x, u.y, RULES.crumbleR)) || s.builds.some((b) => b.o === u.o && b.k === 'signature' && b.done >= 1 && near2(b, u.x, u.y, RULES.crumbleR)))) u.crumble = s.tick + RULES.crumble * T; else if (u.crumble <= s.tick) { s.ents.delete(u.id); u.hp = 0; s.ev.push({ k: 'gone', id: u.id, x: u.x, y: u.y, o: u.o, t: 'crumble' }); } }
  }
   for (const b of s.builds) if (b.done >= 1 && s.players[b.o].f === 'BG') { const max = BUILDS[b.k].hp * (1 + Math.min(.6, agedFor(s, b) / 600)); if (max > b.max) { b.hp += max - b.max; b.max = max; } }
@@ -134,3 +127,15 @@ export function sight(s: Sim, eye: (o: number, x: number, y: number, r: number) 
   s.players.forEach((p, i) => { if (!p.alive) return; if (p.f === 'YS') for (const c of s.corpses) eye(i, c.x, c.y, 7); else if (p.f === 'BG') { const v = s.vis[p.team], b = s.been[p.team]; for (let c = 0; c < v.length; c++) if (s.stain[c] === i + 1) v[c] = b[c] = 1; } }); void S2;
 }
 export const godOf = (s: Sim, o: number) => s.units.find((u) => u.o === o && u.t === GOD[s.players[o].f] && !u.copy);
+
+// ------------------------------------------------------------------ the helping hand
+/** Tricks nobody would mind a creature using by itself. The rest spend something, or take it somewhere else. */
+const LEND = new Set<UnitType>(['DeepOne', 'Starspawn', 'Cthulhu', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Ghoul', 'Fungi', 'DarkYoung', 'ShubNiggurath', 'Undead', 'KingInYellow', 'Dagon', 'GnophKeh', 'Dweller', 'Hastur', 'HighPriest']);
+/** Once a second, for a player who asked for it: creatures use their tricks when the moment is good, and idle Acolytes go back to work. */
+export function lendHand(s: Sim, o: number) {
+  const p = s.players[o], full = new Map<number, number>(); for (const u of s.units) if (u.o === o && (u.ord.k === 'chant' || u.ord.k === 'claim')) full.set(u.ord.id!, (full.get(u.ord.id!) ?? 0) + 1);
+  for (const g of s.gates) if (g.o === o && g.done >= 1) { const near = (r: number, mine: boolean) => s.near(g.x, g.y, r, (u) => (mine ? u.o >= 0 && s.ally(u.o, o) : !s.ally(u.o, o)) && !UNITS[u.t].worker && !UNITS[u.t].meek && u.t !== 'HighPriest').length; g.hidden = g.hidden ? near(18, false) > 0 && !near(12, true) : near(12, false) > 0 && !near(12, true); }
+  for (const u of [...s.units]) { if (u.o !== o || u.hp <= 0 || u.copy || u.away) continue;
+    if (u.t === 'Acolyte') { if (u.ord.k !== 'idle' || u.tgt) continue; if (++u.stuck < 5) continue; const g = s.gates.filter((g) => g.o === o && g.done >= 1 && !g.hidden && (full.get(g.id) ?? 0) < RULES.chanters && dist(g, u) < 60).sort((a, b) => dist(a, u) - dist(b, u) || a.id - b.id)[0]; if (g) { full.set(g.id, (full.get(g.id) ?? 0) + 1); s.give(u, { k: 'chant', id: g.id }); } continue; }
+    if (!LEND.has(u.t) || (u.t === 'HighPriest' && p.f === 'BG') || !['idle', 'amove', 'attack', 'hold'].includes(u.ord.k) || (u.ord.k === 'hold' && (u.t === 'HuntingHorror' || u.t === 'GnophKeh')) || !s.trickReady(u)) continue; const a = TRICKS[u.t]!.ai(s, u); if (a) s.useTrick(u, a.x, a.y, a.id ? s.ents.get(a.id) : undefined); }
+}

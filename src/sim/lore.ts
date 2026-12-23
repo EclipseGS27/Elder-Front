@@ -1,13 +1,11 @@
-// Forbidden Lore: twelve upgrades for each faction, in three branches. Every one opens a new move for everything it touches.
-// Within a branch: the first, then one of a pair, then the last. Same promises as sim.ts: nothing browsers disagree about.
-import { RULES, UNITS, type BuildKind, type Faction, type UnitType } from './data';
+// Secrets. Lore fills a bar; when it is full you are shown three secrets and keep one. That is the only way anybody grows wiser.
+// This file holds the ones that open new moves; the plainer half is BOOKS in data.ts. Same promises as sim.ts: nothing browsers disagree about.
+import { BOOKS, BUILDS, OMENS, OMEN_AT, RULES, UNITS, FACTION_IDS, buildName, type BuildKind, type Faction, type UnitType } from './data';
 import { T, dist, type Build, type Ent, type Sim, type Unit } from './sim';
 
-export type Branch = 'Flesh' | 'Stone' | 'Star';
-export const BRANCHES: { id: Branch; about: string }[] = [{ id: 'Flesh', about: 'Your creatures' }, { id: 'Stone', about: 'Buildings and Gates' }, { id: 'Star', about: 'Omens and your god' }];
-export interface Art { id: string; name: string; branch: Branch; /** 1, then 2 or 3 but not both, then 4. */ tier: 1 | 2 | 3 | 4; cost: number; icon: string; about: string; /** What wears its mark. */ on: (UnitType | BuildKind | 'gate')[] }
-const COST = [0, 2, 3, 4, 6];
-const A = (branch: Branch, tier: 1 | 2 | 3 | 4, id: string, name: string, icon: string, on: Art['on'], about: string): Art => ({ id, name, branch, tier, cost: COST[tier], icon, about, on });
+/** late: only shown to someone who already knows a few. omen: which Omen it changes. */
+export interface Art { id: string; name: string; icon: string; about: string; late: boolean; omen?: number; /** What it helps, and what wears its mark. */ on: (UnitType | BuildKind | 'gate')[] }
+const A = (branch: 'Flesh' | 'Stone' | 'Star', tier: 1 | 2 | 3 | 4, id: string, name: string, icon: string, on: Art['on'], about: string): Art => ({ id, name, icon, about, on, late: tier === 4, omen: branch === 'Star' && tier < 4 ? tier - 1 : undefined });
 export const LORE: Record<Faction, Art[]> = {
   GC: [
     A('Flesh', 1, 'gLeap', 'Leap from the Surf', 'claw', ['DeepOne'], 'Deep Ones leap 8 metres onto whatever they attack and knock it senseless for a moment.'),
@@ -21,7 +19,7 @@ export const LORE: Record<Faction, Art[]> = {
     A('Star', 1, 'gWalk', 'Sleepwalkers', 'Dreams', [], 'Enemies put to sleep by The Call get up and walk to your nearest Gate.'),
     A('Star', 2, 'gTide', 'Second Tide', 'moon', [], 'Storm Surge also brings high tide everywhere for 15 seconds.'),
     A('Star', 3, 'gCity', 'The City Walks', 'YhaNthlei', [], "Two Starspawn climb out with R'lyeh Rises and fight for you."),
-    A('Star', 4, 'gReform', 'That Is Not Dead', 'awaken', ['Cthulhu'], 'The first time Cthulhu is killed he takes shape again at your Heart after 45 seconds, half awake.'),
+    A('Star', 4, 'gReform', 'That Is Not Dead', 'awaken', ['Cthulhu'], 'The first time Cthulhu is killed he takes shape again at your Heart after 45 seconds, at half health.'),
   ],
   CC: [
     A('Flesh', 1, 'cDrop', 'Carried Off', 'Abduct', ['Nightgaunt'], 'Nightgaunts can also seize small fighters and drop them from the sky.'),
@@ -54,24 +52,36 @@ export const LORE: Record<Faction, Art[]> = {
   YS: [
     A('Flesh', 1, 'yClutch', 'Dead Hands', 'Zingaya', ['Undead'], 'A dying Undead holds its killer in place for 2 seconds.'),
     A('Flesh', 2, 'yStones', 'Falling Dead', 'pain', ['Byakhee'], 'Undead dropped by Byakhee land like stones and crush what is under them.'),
-    A('Flesh', 3, 'yShriek', 'Shriek of Hali', 'Shriek', ['Byakhee'], 'Every blow of a Byakhee terrifies the small creatures around it.'),
+    A('Flesh', 3, 'yShriek', 'Shriek of Hali', 'Shriek', ['Byakhee'], 'Every blow of a Byakhee slows the enemies around it for 2 seconds.'),
     A('Flesh', 4, 'yWhole', 'Not Yet Dead', 'ScreamingDead', ['HighPriest'], 'A big corpse rises as what it was, and fights for you for 45 seconds.'),
     A('Stone', 1, 'yTomb', 'Tomb Stones', 'miss', ['ward'], 'Whoever a ward stone kills rises as your Undead.'),
     A('Stone', 2, 'yTread', 'Heavy Scenery', 'move', ['shrine', 'den', 'pit', 'reliquary'], 'Your walking buildings crush and throw aside whoever stands in their way.'),
     A('Stone', 3, 'yOvation', 'Standing Ovation', 'Passion', ['signature'], 'Every 20 seconds enemies near a Theatre fight each other for 3.'),
     A('Stone', 4, 'yCarcosa', 'Carcosa Comes', 'YS', [], 'Every 30 seconds an Undead climbs out of each place you have desecrated.'),
-    A('Star', 1, 'yMoon', 'Bad Moon', 'moon', [], 'Enemies under your Strange Moon lose their nerve.'),
+    A('Star', 1, 'yMoon', 'Bad Moon', 'moon', [], 'Enemies under your Strange Moon move a third slower.'),
     A('Star', 2, 'yCast', 'Cast of the Dead', 'Passion', [], 'Whoever dies in The Masque rises as your Undead.'),
     A('Star', 3, 'yEncore', 'Encore', 'ScreamingDead', [], 'Every death in The Last Act brings your Omens 4 seconds closer.'),
-    A('Star', 4, 'ySign', 'Have You Seen It?', 'sign', ['Hastur'], 'A small enemy whose nerve breaks near Hastur becomes yours.'),
+    A('Star', 4, 'ySign', 'Have You Seen It?', 'sign', ['Hastur'], 'A small enemy that dies near Hastur gets up as your Undead.'),
   ],
 };
 export const artOf = (id: string) => Object.values(LORE).flat().find((a) => a.id === id)!;
-export function whyLore(s: Sim, o: number, id: string): string {
-  const p = s.players[o], list = LORE[p.f], a = list.find((x) => x.id === id); if (!a) return 'Not yours to learn'; if (p.arts.includes(id)) return 'Already known'; const has = (t: number) => list.some((x) => x.branch === a.branch && x.tier === t && p.arts.includes(x.id));
-  if ((a.tier === 2 && has(3)) || (a.tier === 3 && has(2))) return 'You chose the other one'; if (a.tier > 1 && !has(1)) return `Learn ${list.find((x) => x.branch === a.branch && x.tier === 1)!.name} first`; if (a.tier === 4 && !has(2) && !has(3)) return 'Learn one of the pair above first'; return p.lore < a.cost ? `Needs ${a.cost} Lore` : '';
+/** Every secret of a faction, both halves, as the cards the player is shown. */
+export const CARDS = Object.fromEntries(FACTION_IDS.map((f) => [f, [...BOOKS[f].map((b): Art => ({ id: b.id, name: b.name, icon: b.id, about: `${b.gives}.`, late: false, on: b.on })), ...LORE[f]]])) as Record<Faction, Art[]>;
+export const cardOf = (f: Faction, id: string) => CARDS[f].find((a) => a.id === id)!;
+/** What a secret is for, in a word or two. */
+export const helps = (f: Faction, a: Art) => (a.omen !== undefined ? `Omen: ${OMENS[f][a.omen].name}` : !a.on.length ? 'Everyone' : a.on.slice(0, 2).map((k) => (k === 'gate' ? 'Gates' : k in UNITS ? UNITS[k as UnitType].name : buildName(k as BuildKind, f))).join(', '));
+/** How many secrets a player knows. */
+export const wisdom = (s: Sim, o: number) => s.players[o].books.length + s.players[o].arts.length;
+/** Lore the next secret takes. */
+export const nextCost = (s: Sim, o: number) => RULES.loreFirst + RULES.loreMore * wisdom(s, o);
+/** Would this secret do anything for the player today? */
+function useful(s: Sim, o: number, a: Art): boolean { const n = wisdom(s, o); if (a.omen !== undefined) return n >= OMEN_AT[a.omen] && s.owns(o, 'reliquary'); return !a.on.length || a.on.some((k) => k === 'gate' || (k in UNITS ? s.owns(o, UNITS[k as UnitType].from) : s.owns(o, k as BuildKind) || (BUILDS[k as BuildKind].line === 'guard' && s.owns(o, 'shrine')))); }
+/** Three secrets to choose from: ones that help now come first. */
+function deal(s: Sim, o: number): string[] {
+  const p = s.players[o], known = (id: string) => p.books.includes(id) || p.arts.includes(id), left = CARDS[p.f].filter((a) => !known(a.id) && (!a.late || wisdom(s, o) >= 4)), now = left.filter((a) => useful(s, o, a)), rest = left.filter((a) => !now.includes(a)), out: string[] = [];
+  while (out.length < 3 && now.length + rest.length) { const from = now.length ? now : rest; out.push(from.splice(Math.floor(s.rnd() * from.length), 1)[0].id); } return out;
 }
-export function learn(s: Sim, o: number, id: string) { if (whyLore(s, o, id)) return; const p = s.players[o]; p.lore -= artOf(id).cost; p.arts.push(id); s.ev.push({ k: 'lore', o, t: id }); }
+export function learn(s: Sim, o: number, id: string) { const p = s.players[o]; if (!p.offer.includes(id)) return; p.lore = Math.max(0, p.lore - nextCost(s, o)); p.offer = []; (BOOKS[p.f].some((b) => b.id === id) ? p.books : p.arts).push(id); s.ev.push({ k: 'lore', o, t: id }); }
 /** Kills are worth less the more a player has already earned, so a leader cannot run away. */
 export const fade = (s: Sim, o: number) => 1 + s.players[o].loreAll / RULES.loreFade;
 export function gain(s: Sim, o: number, n: number) { const p = s.players[o]; p.lore += n; p.loreAll += n; }
@@ -82,7 +92,7 @@ const say = (s: Sim, t: string, o: number, x: number, y: number, x2?: number, y2
 export function struck(s: Sim, u: Unit, t: Ent) {
   if (u.o < 0 || u.copy) return;
   if (u.t === 'FlyingPolyp' && s.knows(u.o, 'cPull')) { const l = s.foes(u.o, t.x, t.y, 3.5, (v) => !UNITS[v.t].fly && !UNITS[v.t].god && !UNITS[v.t].giant && v.id !== t.id); for (const v of l) s.hurl(v, t.x + (v.x - t.x) * .25, t.y + (v.y - t.y) * .25, 7, false); if (l.length) say(s, 'cPull', u.o, t.x, t.y); }
-  if (u.t === 'Byakhee' && s.knows(u.o, 'yShriek')) for (const v of s.foes(u.o, t.x, t.y, 5)) v.dread += 9;
+  if (u.t === 'Byakhee' && s.knows(u.o, 'yShriek')) for (const v of s.foes(u.o, t.x, t.y, 5)) { v.slow = Math.max(v.slow, s.tick + 2 * T); v.slowK = .6; }
 }
 /** A ward stone's shot has landed. */
 export function warded(s: Sim, b: Build, t: Unit) {
@@ -102,6 +112,7 @@ export function fallen(s: Sim, u: Unit, by: number, src: Unit | null): boolean {
   if (u.t === 'Shoggoth' && u.size === 1 && s.knows(u.o, 'gSplit')) { for (const k of [-1, 1]) { const v = s.addUnit('Shoggoth', u.o, u.x + k * 1.3, u.y); v.size = .62; v.brood = 1; v.max *= .4; v.hp = v.max; v.ord = u.ord.k === 'attack' ? { k: 'idle' } : { ...u.ord }; } say(s, 'gSplit', u.o, u.x, u.y); used = true; }
   if (u.t === 'Undead' && src && !UNITS[src.t].god && !UNITS[src.t].giant && !UNITS[src.t].fly && s.knows(u.o, 'yClutch') && s.gap(u, src) < 4) { src.root = Math.max(src.root, t + 2 * T); say(s, 'yClutch', u.o, src.x, src.y); }
   if (u.t !== 'Ghoul' && !d.worker && !d.god && s.knows(u.o, 'bReborn') && s.units.some((k) => k.o === u.o && k.t === 'ShubNiggurath' && k.hp > 0 && !k.copy && dist(k, u) < 14)) { const g = s.addUnit('Ghoul', u.o, u.x, u.y); g.brood = 1; g.ord = { k: 'amove', x: u.x, y: u.y }; used = true; say(s, 'bReborn', u.o, u.x, u.y); }
+  if (d.small && !used) { const o = s.players.findIndex((q, i) => q.f === 'YS' && !s.ally(i, u.o) && s.knows(i, 'ySign') && s.units.some((k) => k.o === i && k.t === 'Hastur' && k.hp > 0 && !k.copy && dist(k, u) < 16)); if (o >= 0 && s.raise(o, u.x, u.y)) { used = true; say(s, 'ySign', o, u.x, u.y); } }
   if (u.t === 'Cthulhu' && !p.reformed && s.knows(u.o, 'gReform')) { p.reformed = true; s.later.push({ k: 'reform', at: t + 45 * T, o: u.o, x: u.x, y: u.y }); say(s, 'gReform', u.o, u.x, u.y); }
   return used;
 }
@@ -131,7 +142,7 @@ export function faded(s: Sim, u: Unit) { if (u.o < 0 || !s.knows(u.o, 'cBurst'))
 /** Once a second. */
 export function everyLore(s: Sim) {
   const sec = Math.round(s.tick / T), t = s.tick;
-  s.players.forEach((p, i) => { if (p.alive) gain(s, i, RULES.loreDrip + RULES.loreGate * s.holds(i)); });
+  s.players.forEach((p, i) => { if (p.alive) gain(s, i, RULES.loreDrip + RULES.loreGate * s.holds(i)); if (p.alive && !p.offer.length && p.lore >= nextCost(s, i)) { p.offer = deal(s, i); if (p.offer.length) s.ev.push({ k: 'offer', o: i }); } });
   for (const u of [...s.units]) { if (u.o < 0 || u.hp <= 0 || u.copy) continue;
     if (u.t === 'Shoggoth' && s.knows(u.o, 'gSlime') && (u.vx || u.vy) && s.zones.length < 60) s.zones.push({ k: 'slime', x: u.x, y: u.y, r: 1.9 * u.size, o: u.o, until: t + 6 * T });
     if (u.t === 'DarkYoung' && u.guard > t && s.knows(u.o, 'bMilk')) { for (const v of s.near(u.x, u.y, 8, (v) => v.o === u.o && v !== u)) v.hp = Math.min(v.max, v.hp + v.max * .04); say(s, 'bMilk', u.o, u.x, u.y); }
@@ -148,5 +159,5 @@ export function everyLore(s: Sim) {
     const c = g.cell ? s.ents.get(g.cell) : null; if (c?.e === 'u' && c.o >= 0 && !s.ally(c.o, g.o) && s.knows(c.o, 'cInside')) { if (s.near(g.x, g.y, 9, (u) => s.ally(u.o, g.o) && !UNITS[u.t].worker && !UNITS[u.t].meek).length) g.sap = 0; else if (++g.sap >= 40) { const o = c.o, was = g.o; g.sap = 0; g.cell = 0; s.kill(c, -1, null, true); s.seize(g, o); s.ev.push({ k: 'taken', x: g.x, y: g.y, o, n: was }); } } else g.sap = 0;
   }
   if (sec % 30 === 0) for (const p of [...s.spots]) if (p.kind === 'spoil' && s.knows(p.o, 'yCarcosa') && s.raise(p.o, p.x, p.y)) say(s, 'yCarcosa', p.o, p.x, p.y);
-  for (const z of s.zones) if (z.k === 'moon' && s.knows(z.o, 'yMoon')) for (const v of s.foes(z.o, z.x, z.y, z.r)) v.dread += 12;
+  for (const z of s.zones) if (z.k === 'moon' && s.knows(z.o, 'yMoon')) for (const v of s.foes(z.o, z.x, z.y, z.r)) { v.slow = Math.max(v.slow, t + T + 2); v.slowK = .67; }
 }
