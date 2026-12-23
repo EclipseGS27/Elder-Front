@@ -15,7 +15,7 @@ const might = (us: Unit[]) => us.reduce((n, u) => n + UNITS[u.t].sup * (.4 + .6 
 
 export function think(s: Sim, p: number) {
   const me = s.players[p], m = me.bot!, pace = PACE[m.level], sec = Math.round(s.tick / T); if ((sec + p) % pace.every) return;
-  const f = me.f, mine = s.units.filter((u) => u.o === p && u.hp > 0), workers = mine.filter((u) => u.t === 'Acolyte'), army = mine.filter((u) => u.t !== 'Acolyte' && !UNITS[u.t].meek && !u.away && u.ord.k !== 'haul' && u.ord.k !== 'ferry'), builds = s.builds.filter((b) => b.o === p), gates = s.gates.filter((g) => g.o === p), heart = builds.find((b) => b.k === 'heart');
+  const f = me.f, mine = s.units.filter((u) => u.o === p && u.hp > 0), workers = mine.filter((u) => u.t === 'Acolyte'), army = mine.filter((u) => u.t !== 'Acolyte' && !UNITS[u.t].meek && !u.away && u.ord.k !== 'haul' && u.ord.k !== 'ferry' && u.ord.k !== 'flee'), builds = s.builds.filter((b) => b.o === p), gates = s.gates.filter((g) => g.o === p), heart = builds.find((b) => b.k === 'heart');
   const base = heart ?? gates[0] ?? builds[0]; if (!base && !workers.length && !army.length) return; const home = base ?? workers[0] ?? army[0];
   const seen = s.units.filter((u) => !s.ally(u.o, p) && s.sees(p, u) && u.hp > 0 && !u.away), order = (us: Unit[], o: Parameters<typeof s.give>[1]) => { if (us.length) s.send({ p, c: 'order', u: us.map((u) => u.id), o }); };
   const altar = builds.find((b) => b.k === 'altar'), ritual = altar && altar.ritual > 0;
@@ -67,7 +67,7 @@ export function think(s: Sim, p: number) {
     if (m.plan === 'attack') {
       const t = s.ents.get(m.target), lead = fight.slice().sort((a, b) => dist(a, t ?? home) - dist(b, t ?? home) || a.id - b.id)[0], van = lead ? fight.filter((u) => dist(u, lead) < 22) : [], foes = lead ? danger(lead.x, lead.y, 18) : [];
       const wards = lead ? s.builds.filter((b) => b.k === 'ward' && !s.ally(b.o, p) && s.sees(p, b) && b.done >= 1 && dist(b, lead) < 16).length * 3 : 0;
-      if (!t || (t.e === 'g' && (t.o < 0 || s.ally(t.o, p)))) { m.plan = strength > pace.wave * .7 ? 'pick' : ''; } else if (!lead || (might(foes) + wards > might(van) * 1.35 && m.level !== 'easy')) { m.plan = ''; m.fell++; m.next = sec + 25; order(fight, { k: 'move', x: gates[0]?.x ?? home.x, y: (gates[0]?.y ?? home.y) + 5 }); }
+      if (!t || (t.e === 'g' && (t.o < 0 || s.ally(t.o, p)))) { m.plan = strength > pace.wave * .7 ? 'pick' : ''; } else if (!lead || (might(foes) + wards > might(van) * 1.35 && m.level !== 'easy')) { m.plan = ''; m.fell++; m.next = sec + 25; if (m.level !== 'easy') order(fight, { k: 'flee' }); order(m.level === 'easy' ? fight : fight.filter((u) => u.t === 'Undead'), { k: 'move', x: gates[0]?.x ?? home.x, y: (gates[0]?.y ?? home.y) + 5 }); }
       else if (van.length < fight.length * .55 && foes.length === 0 && dist(lead, t) > 30) order(fight.filter((u) => u.ord.k !== 'amove' || u === lead), { k: 'amove', x: lead.x, y: lead.y }); else order(fight.filter((u) => u.ord.k !== 'amove' || dist({ x: u.ord.x!, y: u.ord.y! }, t) > 9), { k: 'amove', x: t.x, y: t.y + 3 });
     }
     if (m.plan === '' || m.plan === 'pick') {

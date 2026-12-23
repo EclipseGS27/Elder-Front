@@ -45,6 +45,17 @@ export const UNITS: Record<UnitType, UnitDef> = {
   Cell: U('Cell', 'shrine', 75, 0, 60, 0, 0, .5, 2, 0, { small: true, meek: true, sight: 9 }, 'A hidden cultist that feeds on the Gate beside it. Only an Eye can find it.'),
   Pilgrim: U('Pilgrim', 'heart', 0, 0, 110, 0, 3.6, .5, 2, 0, { small: true, meek: true, sight: 9 }, 'Carries a building. It looks like any Acolyte.'),
 };
+/** One line on what each creature is for, shown on its card. */
+export const ROLE: Record<UnitType, string> = {
+  Acolyte: 'Makes your Power', HighPriest: 'Casts from behind the line', DeepOne: 'Swarms the shore', Shoggoth: 'Holds the line', Starspawn: 'Breaks big creatures', Cthulhu: 'Ends the battle',
+  Nightgaunt: 'Hunts cultists', FlyingPolyp: 'Shells crowds from the air', HuntingHorror: 'Strikes and is gone', Nyarlathotep: 'Appears where it hurts', Ghoul: 'Floods the field', Fungi: 'Slows and shoots', DarkYoung: 'Holds the line', ShubNiggurath: 'Never stops breeding',
+  Undead: 'Holds the line and never runs', Byakhee: 'Hunts priests and drops the dead', KingInYellow: 'Leads and spoils the land', Hastur: 'Scatters armies', Cell: 'Steals and watches', Pilgrim: 'Carries a building',
+};
+/** The big creatures' finishers: how long each takes, and when the victim dies in it (0 to 1). */
+export const FINISH: Partial<Record<UnitType, { time: number; at: number }>> = {
+  Cthulhu: { time: 2.6, at: .74 }, Starspawn: { time: 1.7, at: .6 }, Shoggoth: { time: 1.9, at: .62 }, Nyarlathotep: { time: 2, at: .62 }, HuntingHorror: { time: 1.7, at: .7 }, FlyingPolyp: { time: 1.9, at: .72 },
+  ShubNiggurath: { time: 2.3, at: .64 }, DarkYoung: { time: 2, at: .62 }, Hastur: { time: 2.2, at: .66 }, KingInYellow: { time: 2, at: .66 },
+};
 export const ROSTER: Record<Faction, UnitType[]> = {
   GC: ['Acolyte', 'HighPriest', 'DeepOne', 'Shoggoth', 'Starspawn', 'Cthulhu'], CC: ['Acolyte', 'HighPriest', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Nyarlathotep'],
   BG: ['Acolyte', 'HighPriest', 'Ghoul', 'Fungi', 'DarkYoung', 'ShubNiggurath'], YS: ['Acolyte', 'HighPriest', 'Undead', 'Byakhee', 'KingInYellow', 'Hastur'],
@@ -76,12 +87,17 @@ export const buildAbout = (k: BuildKind, f: Faction) => (k === 'signature' ? SIG
 export const buildCost = (k: BuildKind, f: Faction) => (f === 'GC' && k === 'ward' ? 110 : Math.round(BUILDS[k].cost * (f === 'BG' ? .95 : 1)));
 
 export const RULES = {
-  tick: 20, startPower: 400, chanters: 4, gateCost: 150, gateTime: 20, gateHp: 1000, captureTime: 15, captureBy: 2, captive: 40,
+  tick: 20, startPower: 650, chanters: 4, gateCost: 150, gateTime: 20, gateHp: 1000, captureTime: 15, captureBy: 2, captive: 40,
   stain: 30, stainGrow: .5, stainDie: 1.5, heartStain: 18, supBase: 40, supGate: 15, supMax: 120, feeds: 6,
   ritualBy: 4, doomGoal: 150, doomEvery: 6, banish: 60, circleHp: 60, circleClear: 8, corpse: 40,
   /** What a Gate with four chanters pays each second. */ gatePay: 3.2, tideLow: 2.8, tidePay: 5.6, ripeFrom: 2.8, ripeBy: .3, ripeTo: 4.6,
   tideEvery: 120, tideHigh: 30, shallows: 10, waterHeal: .02, waterHaste: 1.25,
   /** Only the first few captured High Priests give an Elder Sign. */ priestSigns: 2, cellCost: 50, cellMost: 3, cellSteal: 1, applause: .35, applauseR: 20, darkHeal: .03, darkR: 14,
+  /** How much of every blow a fighting creature feels. Cultists feel all of it, so raids stay deadly. Wards and Omens hit at full strength. The one dial for how long fights last. */ hurt: .3, /** The same for blows on buildings and Gates. */ brick: .6,
+  /** Acolytes at the first Gate, and one dial over what every Gate pays. */ firstCult: 6, rich: 1.6,
+  /** Running home: how much faster, and how much of a shot and of a claw a runner feels. */ fleeFast: 1.35, fleeShot: .6, fleeClaw: 1.3,
+  /** A finisher needs a small enemy this weak, breaks on a blow worth this share of the killer's health, and is ready again after this many seconds. */ finAt: .4, finBreak: .04, finEvery: 9,
+  /** A standing order leaves this much Power for the player. */ standing: 60,
   depthR: 25, reserve: 24, boil: 3, crumble: 90, crumbleR: 18, unfold: 8, pilgrims: 3, theft: 15, theftR: 9, fed: 45, actOff: 5,
 };
 /** What each step of advancing costs and how long it takes: Depths, single upgrades, the ages of a Den, and Acts. */

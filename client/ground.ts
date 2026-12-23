@@ -9,7 +9,7 @@ import { Mason } from './mason';
 import { noise } from './vfx';
 
 /** Shared by everything the dark can cover. */
-const U = { vis: { value: null as THREE.Texture | null }, size: { value: new THREE.Vector2(1, 1) }, stain: { value: null as THREE.Texture | null }, field: { value: null as THREE.Texture | null }, ctrl: { value: null as THREE.Texture | null }, grain: { value: null as THREE.Texture | null }, now: { value: 0 }, haze: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, cArr: { value: null as THREE.Texture | null }, nArr: { value: null as THREE.Texture | null } };
+export const U = { vis: { value: null as THREE.Texture | null }, size: { value: new THREE.Vector2(1, 1) }, stain: { value: null as THREE.Texture | null }, field: { value: null as THREE.Texture | null }, ctrl: { value: null as THREE.Texture | null }, grain: { value: null as THREE.Texture | null }, now: { value: 0 }, haze: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, cArr: { value: null as THREE.Texture | null }, nArr: { value: null as THREE.Texture | null } };
 type Shader = THREE.WebGLProgramParametersWithUniforms;
 const AT = `#include <project_vertex>
       vec4 at_ = vec4(transformed, 1.);

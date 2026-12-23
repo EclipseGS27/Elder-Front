@@ -24,10 +24,16 @@ Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-F
 - **Black Goat**: Gates grow richer the longer they are held. Dens age, and every Den hatches the same brood at once. Its god costs two Acolytes.
 - **Yellow Sign**: paid for every death it watches, and never heals. Three Acts replace building levels. The King must stand by a Gate for the rite.
 
+## Fighting
+- Creatures hurt each other at about a third of their full strength (`RULES.hurt`), so fights last. Wards, Omens and blows on cultists keep their full strength, and creatures break buildings more slowly (`RULES.brick`).
+- **Running home (K)**: the army runs to the nearest Gate of its side, faster than it walks, and takes no orders until it is there. Shots hurt runners less, claws hurt them more. The Undead never run.
+- **Finishers**: a big creature kills a weakened small one in its own hand-made way. It can be hurt while it does, and an order, a stun or a heavy blow makes it let go.
+- **Standing orders**: a building can keep summoning one creature and send it somewhere. It waits when Power is low.
+
 Omens grow stronger with the Spellbooks of their line, and once more when the god wakes.
 
 ## Keys
-WASD or the screen edge moves the camera. F attack-move, J stop, H hold, Q trick, Y power, E hide or walk, U upgrade, T surface, R awaken, G Spellbooks, 0 whole army, F1 to F3 Omens. The full list is in the game under How to play.
+WASD or the screen edge moves the camera. F attack-move, J stop, H hold, K run home, the wheel goes from one creature to the whole map, Shift-click a summon card to keep it coming, Q trick, Y power, E hide or walk, U upgrade, T surface, R awaken, G Spellbooks, 0 whole army, F1 to F3 Omens. The full list is in the game under How to play.
 
 ## Layout
 | Where | What |
@@ -42,6 +48,8 @@ WASD or the screen edge moves the camera. F attack-move, J stop, H hold, Q trick
 | `client/hud.ts` | The match panels, laid out like Red Alert 3: map, supply bar, Power, tabs and cards down the right; selection bottom right; Omens on the left; Doom and Spellbooks bottom left |
 | `tools/ui.py` | Makes each faction's own frames and the mouse pointers from the painted art |
 | `client/view.ts` | Puts the match on screen |
+| `client/table.ts` | The war table: the sea chart and the painted marks you see from high up |
+| `client/finish.ts` | Hand-made finishers for the ten big creatures, posed over the living body |
 | `client/walk.ts` | Hand-made walks for every creature |
 | `client/builds.ts` | Loads the building models, with simple stand-ins for any not made yet |
 | `client/ground.ts` | Terrain, roads, cliffs, water, plants, corruption, fog of war |

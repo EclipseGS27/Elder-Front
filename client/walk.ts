@@ -30,7 +30,7 @@ const robe = legs({ cycle: .95, thigh: 24, knee: 34, arm: 14, lean: 7, bob: .016
 };
 const frames = new Map<string, Map<string, THREE.Quaternion>>();
 /** Each joint's parent, as it stands at rest in the model's own space. */
-function rest(scene: THREE.Object3D, clips: THREE.AnimationClip[], name: string) {
+export function rest(scene: THREE.Object3D, clips: THREE.AnimationClip[], name: string) {
   let f = frames.get(name); if (f) return f; f = new Map(); const r = clone(scene), idle = clips.find((c) => c.name === 'Idle'); r.position.set(0, 0, 0); r.quaternion.identity(); r.scale.setScalar(1);
   if (idle) { const m = new THREE.AnimationMixer(r); m.clipAction(idle).play(); m.setTime(0); } r.updateMatrixWorld(true); r.traverse((o) => { if ((o as THREE.Bone).isBone && o.parent) f!.set(o.name, o.parent.getWorldQuaternion(new THREE.Quaternion())); }); frames.set(name, f); return f;
 }

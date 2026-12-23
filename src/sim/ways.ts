@@ -25,7 +25,7 @@ export function gatePay(s: Sim, g: Gate): number { if (g.o < 0) return 0; const 
 export const ripeness = (s: Sim, g: Gate) => (g.o >= 0 && s.players[g.o].f === 'BG' && g.done >= 1 ? (gatePay(s, g) - RULES.ripeFrom) / (RULES.ripeTo - RULES.ripeFrom) : 0);
 export const cellOf = (s: Sim, g: Gate): Unit | null => { const c = g.cell ? s.ents.get(g.cell) : null; return c?.e === 'u' && c.hp > 0 ? c : null; };
 export function earn(s: Sim, g: Gate): number {
-  let k = Math.min(RULES.chanters, g.count) / RULES.chanters * gatePay(s, g); if (g.wet && s.has(g.o, 'YhaNthlei')) k += 1; if (s.players.some((q, i) => q.alive && !s.ally(i, g.o) && s.has(i, 'Ghroth'))) k *= .85;
+  let k = Math.min(RULES.chanters, g.count) / RULES.chanters * gatePay(s, g) * RULES.rich; if (g.wet && s.has(g.o, 'YhaNthlei')) k += 1; if (s.players.some((q, i) => q.alive && !s.ally(i, g.o) && s.has(i, 'Ghroth'))) k *= .85;
   const c = cellOf(s, g); if (!c) g.cell = 0; else if (!s.ally(c.o, g.o)) { const n = Math.min(k, RULES.cellSteal); k -= n; s.players[c.o].power += n / T; } return k;
 }
 /** An Acolyte of the Crawling Chaos gives itself up beside an enemy Gate. */
@@ -84,10 +84,16 @@ function below(s: Sim, o: number) {
   for (const d of p.deep) if (!d.by && !d.time) { const b = s.builds.find((b) => b.o === o && !b.busy && b.on && able(s, b, d.t)); if (b) { b.busy = d.id; d.by = b.id; d.time = (UNITS[d.t].time + 1) * T; } } else if (d.by && d.at < d.time) { d.at += s.starved(o) ? .5 : 1; if (d.at >= d.time) { const b = s.ents.get(d.by); if (b?.e === 'b') b.busy = 0; d.by = 0; s.ev.push({ k: 'below', o, t: d.t }); } }
   if (p.boil && p.boil.at <= s.tick) { const { x, y } = p.boil, up = waiting(s, o).sort((a, b) => UNITS[b.t].sup - UNITS[a.t].sup || a.id - b.id); p.boil = null; up.forEach((d, i) => { const r = ((i + 7) / 8 | 0) * 2.6, [a, b] = i ? RINGS[1 + (i - 1) % 8] : RINGS[0]; let X = x + a * r, Y = y + b * r; if (s.shut(X, Y)) { X = x; Y = y; } const u = s.addUnit(d.t, o, X, Y); s.ev.push({ k: 'rise', id: u.id, x: X, y: Y, o, t: d.t }); }); p.deep = p.deep.filter((d) => !up.includes(d)); s.count(); s.ev.push({ k: 'surged', x, y, o, n: up.length }); }
 }
+/** A free place for a circle beside a building. */
+function beside(s: Sim, b: Build, skip = 0): [number, number] | null { const r = BUILDS[b.k].size / 2 + 1.8; for (let i = 0; i < 16; i++) { const [a, c] = RINGS[1 + (i + skip * 3) % 8], q = r * (Math.abs(a) < 1 && Math.abs(c) < 1 && a !== 0 && c !== 0 ? 1.4 : 1) + (i > 7 ? 2.5 : 0), x = b.x + a * q, y = b.y + c * q; if (!s.shut(x, y) && !s.circles.some((k) => near2(k, x, y, 1.5))) return [x, y]; } return null; }
+/** A building with a standing order starts the next one as soon as it is free and there is Power to spare. Acolytes stop when every Gate is full. */
+export function standing(s: Sim, b: Build) {
+  const t = b.auto!, o = b.o, p = s.players[o]; if (b.busy || !b.on || !able(s, b, t) || s.whyUnit(o, t) || p.power < s.unitCost(o, t) + RULES.standing) return; if (t === 'Acolyte' && s.units.filter((u) => u.o === o && u.t === t && !u.copy).length >= RULES.chanters * s.gates.filter((g) => g.o === o && g.done > 0).length + 2) return;
+  if (p.f === 'GC' && t !== 'Acolyte') { if (p.deep.some((d) => !d.by && !d.time)) return; s.brew(o, t); return; } if (s.circles.some((c) => c.home === b.id)) return; const at = beside(s, b); if (at) s.call(o, t, at[0], at[1], b.id);
+}
 /** One order, and every Den or Pit old enough hatches one. */
 export function hatch(s: Sim, o: number, t: UnitType) {
-  for (const b of s.builds.filter((b) => b.o === o && able(s, b, t))) { const lined = s.circles.filter((c) => c.home === b.id); if (lined.length > 2 || s.whyUnit(o, t)) continue; const r = BUILDS[b.k].size / 2 + 1.8; let at: [number, number] | null = null;
-    for (let i = 0; i < 16 && !at; i++) { const [a, c] = RINGS[1 + (i + lined.length * 3) % 8], q = r * (Math.abs(a) < 1 && Math.abs(c) < 1 && a !== 0 && c !== 0 ? 1.4 : 1) + (i > 7 ? 2.5 : 0), x = b.x + a * q, y = b.y + c * q; if (!s.shut(x, y) && !s.circles.some((k) => near2(k, x, y, 1.5))) at = [x, y]; } if (at) s.call(o, t, at[0], at[1], b.id); }
+  for (const b of s.builds.filter((b) => b.o === o && able(s, b, t))) { const lined = s.circles.filter((c) => c.home === b.id); if (lined.length > 2 || s.whyUnit(o, t)) continue; const at = beside(s, b, lined.length); if (at) s.call(o, t, at[0], at[1], b.id); }
 }
 
 // ------------------------------------------------------------------ building

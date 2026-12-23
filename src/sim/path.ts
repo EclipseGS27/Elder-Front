@@ -2,14 +2,23 @@
 export type Mover = 'walk' | 'swim';
 const OUT = 1e9, RING = 64;
 export class Paths {
-  version = 0; private made = new Map<string, Int32Array>(); private at = 0;
+  version = 0; /** Maps drawn so far, for measuring. */ made_ = 0; private made = new Map<string, Int32Array>(); private at = 0;
   constructor(readonly w: number, readonly h: number, private land: Uint8Array, private occ: Int32Array) {}
-  changed() { this.version++; this.made.clear(); }
+  changed() { this.version++; this.made.clear(); this.parts = null; }
+  /** Which stretch of ground each cell belongs to: two cells with the same number can be walked between. 0 is shut. */
+  private parts: Int32Array | null = null; private wall = new Uint8Array(0);
+  private survey() {
+    const { w, h, land, occ } = this, a = new Int32Array(w * h), e = new Uint8Array(w * h), q: number[] = []; let n = 0; const shut = (i: number) => land[i] === 2 || occ[i] !== 0;
+    for (let s = 0; s < a.length; s++) { if (a[s] || shut(s)) continue; a[s] = ++n; q.push(s); while (q.length) { const i = q.pop()!, x = i % w, y = (i / w) | 0; for (let k = 0; k < 8; k++) { const nx = x + DX[k], ny = y + DY[k]; if (nx < 0 || ny < 0 || nx >= w || ny >= h) { e[i] = 1; continue; } const j = ny * w + nx; if (shut(j)) { e[i] = 1; continue; } if (a[j] || (k > 3 && (shut(y * w + nx) || shut(ny * w + x)))) continue; a[j] = n; q.push(j); } } }
+    this.parts = a; this.wall = e; return a;
+  }
+  /** Can somebody here walk to that very spot? */
+  joined(ax: number, ay: number, bx: number, by: number) { const { w, h } = this; if (bx < 0 || by < 0 || bx >= w || by >= h) return false; const p = this.parts ?? this.survey(), a = p[(ay | 0) * w + (ax | 0)], b = p[(by | 0) * w + (bx | 0)]; return b > 0 && (a === b || a === 0); }
   /** Distances to a cell, in tenths of a metre. Whoever is inside a building may walk out, but nobody may walk in. */
   field(cx: number, cy: number, how: Mover, limit = OUT): Int32Array {
     const { w, h, land, occ } = this; cx = Math.max(0, Math.min(w - 1, cx)); cy = Math.max(0, Math.min(h - 1, cy)); if (land[cy * w + cx] === 2) [cx, cy] = this.free(cx, cy); const key = `${how}${limit < OUT ? 'n' : 'f'}${cy * w + cx}`; let f = this.made.get(key);
     if (f) { this.made.delete(key); this.made.set(key, f); return f; }
-    if (this.made.size > 90) this.made.delete(this.made.keys().next().value!);
+    if (!this.parts) this.survey(); const wall = this.wall; this.made_++; if (this.made.size > 90) this.made.delete(this.made.keys().next().value!);
     f = new Int32Array(w * h).fill(OUT); const ring: number[][] = Array.from({ length: RING }, () => []), start = cy * w + cx; f[start] = 0; ring[0].push(start); let live = 1;
     const cost = (i: number, k: number) => (land[i] === 1 ? (how === 'swim' ? (k * 3) >> 2 : (k * 5) / 3 | 0) : k), shut = (i: number) => land[i] === 2 || occ[i] !== 0;
     for (let d = 0; live > 0 && d < limit; d++) {
@@ -18,7 +27,7 @@ export class Paths {
         for (let k = 0; k < 8; k++) {
           const dx = DX[k], dy = DY[k], nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const n = ny * w + nx; if (shut(n) && !(inside && occ[n] === occ[i] && land[n] !== 2)) continue;
           if (k > 3 && !inside && (shut(y * w + nx) || shut(ny * w + x))) continue;
-          const nd = d + cost(n, k > 3 ? 14 : 10); if (nd < f[n]) { f[n] = nd; ring[nd % RING].push(n); live++; }
+          const nd = d + cost(n, k > 3 ? 14 : 10) + wall[n] * 5; if (nd < f[n]) { f[n] = nd; ring[nd % RING].push(n); live++; }
         }
       } b.length = 0;
     }

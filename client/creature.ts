@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { blobs, loader } from './gltf';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { noise, type Sweep } from './vfx';
-import { Walker } from './walk';
+import { Rig } from './finish';
+import { Walker, rest } from './walk';
 
 interface Moves { hits: number[]; idle: number }
 type Asset = { name: string; scene: THREE.Group; clips: THREE.AnimationClip[]; moves: Moves; paths: Map<string, Sweep | null>; double?: { root: THREE.Object3D; mixer: THREE.AnimationMixer } };
@@ -108,7 +109,11 @@ export class Creature {
   swing(rate: number) { if (this.busy === 'Death') return; const a = this.acts.Attack; if (!a) return; if (this.busy === 'Attack') { this.busy = ''; a.stop(); } a.timeScale = rate; this.once('Attack'); }
   /** Half there: seen by friends only. */
   ghost(on: boolean) { if (on === this.faint) return; this.faint = on; this.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const x = m.material as THREE.Material; x.transparent = on; x.opacity = on ? .38 : 1; x.needsUpdate = true; m.castShadow = !on; } }); }
-  private faint = false; private gait?: Walker;
+  private faint = false; private gait?: Walker; private hands?: Rig;
+  /** For posing it by hand, on top of everything else, until the next frame. */
+  get rig() { return (this.hands ??= new Rig(this.bones, rest(this.a.scene, this.a.clips, this.a.name))); }
+  /** Struggle in something's grip. */
+  writhe() { if (this.busy !== 'Death') this.once('Hurt'); }
   /** Walk, fly or glide: metres moved this frame, in heights. */
   stride(step: number, dt: number) { (this.gait ??= new Walker(this.a.scene, this.a.clips, this.a.name, this.bones)).move(step, dt); }
   attack(delay = 0, begin?: () => void) { if (!this.busy) setTimeout(() => { if (this.busy === 'Death') return; this.once('Attack'); begin?.(); }, delay); }
@@ -141,7 +146,7 @@ export class Creature {
   /** nap: a figure standing idle in a crowd may skip this frame and catch up on the next. */
   tick(dt: number, nap = false) {
     this.owed += dt; this.rest = nap && !this.busy && this.burning < 0 && this.owed < .1; if (this.rest) return; dt = this.owed; this.owed = 0;
-    this.gait?.undo(); this.mixer.update(dt); if (this.busy !== 'Death') this.gait?.pose(this.busy === 'Attack' ? .35 : 1); const k = this.skin; k.fury.value += ((this.busy === 'Attack' ? 1 : 0) - k.fury.value) * Math.min(1, dt * 5); k.flash.value = Math.max(0, k.flash.value - dt * 11);
+    this.hands?.undo(); this.gait?.undo(); this.mixer.update(dt); if (this.busy !== 'Death') this.gait?.pose(this.busy === 'Attack' ? .35 : 1); const k = this.skin; k.fury.value += ((this.busy === 'Attack' ? 1 : 0) - k.fury.value) * Math.min(1, dt * 5); k.flash.value = Math.max(0, k.flash.value - dt * 11);
     if (!Creature.loose) this.skin.lagOn.value = 0; else if (this.drags.length) { for (const d of this.drags) d.tick(dt, 17, .3); k.lagOn.value = 1; }
   }
   dispose() { for (const d of this.drags) d.dispose(); this.root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isMesh) (m.material as THREE.Material).dispose(); if (m.isSkinnedMesh) m.skeleton.dispose(); }); }
