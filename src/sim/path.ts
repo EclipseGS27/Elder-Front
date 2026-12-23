@@ -1,4 +1,5 @@
 // Finding the way. One map of distances per destination, shared by everyone going there.
+import { sq } from './data';
 export type Mover = 'walk' | 'swim';
 const OUT = 1e9, RING = 64;
 export class Paths {
@@ -34,7 +35,7 @@ export class Paths {
     this.made.set(key, f); return f;
   }
   private free(cx: number, cy: number): [number, number] {
-    const { w, h, land } = this; for (let r = 1; r < 40; r++) { let best = 1e9, bx = -1, by = -1; for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { if (x < 0 || y < 0 || x >= w || y >= h || land[y * w + x] === 2) continue; const d = (x - cx) ** 2 + (y - cy) ** 2; if (d < best) { best = d; bx = x; by = y; } } if (bx >= 0) return [bx, by]; } return [cx, cy];
+    const { w, h, land } = this; for (let r = 1; r < 40; r++) { let best = 1e9, bx = -1, by = -1; for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { if (x < 0 || y < 0 || x >= w || y >= h || land[y * w + x] === 2) continue; const d = sq(x - cx) + sq(y - cy); if (d < best) { best = d; bx = x; by = y; } } if (bx >= 0) return [bx, by]; } return [cx, cy];
   }
   /** The next place to head for from here, a few cells along the way. */
   next(f: Int32Array, x: number, y: number): { x: number; y: number } | null {

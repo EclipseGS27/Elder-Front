@@ -1,5 +1,5 @@
 // Great Old servants, gods, and whatever has been set in motion but has not landed yet.
-import { BUILDS, GIANT, GOD, OMENS, RULES, UNITS } from './data';
+import { sq, BUILDS, GIANT, GOD, OMENS, RULES, UNITS } from './data';
 import { T, dist, type Build, type Sim, type Unit } from './sim';
 import { castOmen } from './omens';
 import { strength } from './ways';
@@ -29,7 +29,7 @@ export function everyGiant(s: Sim) {
     if (UNITS[u.t].god && !u.copy && u.o >= 0) {
       const max = fullHp(s, u); if (Math.abs(max - u.max) > .01) { u.hp *= max / u.max; u.max = max; }
     }
-    if (u.t === 'GnophKeh' && !u.copy) { u.age++; const size = Math.min(1.45, .82 + u.age / 400); if (size > u.size) { const k = (size / u.size) ** 2; u.size = size; u.max *= k; u.hp *= k; } const i = s.corpses.findIndex((c) => dist(c, u) < 5); if (i >= 0) { s.corpses.splice(i, 1); u.age += 12; u.hp = Math.min(u.max, u.hp + u.max * .04); } }
+    if (u.t === 'GnophKeh' && !u.copy) { u.age++; const size = Math.min(1.45, .82 + u.age / 400); if (size > u.size) { const k = sq(size / u.size); u.size = size; u.max *= k; u.hp *= k; } const i = s.corpses.findIndex((c) => dist(c, u) < 5); if (i >= 0) { s.corpses.splice(i, 1); u.age += 12; u.hp = Math.min(u.max, u.hp + u.max * .04); } }
     if (u.t === 'Dweller' && u.age < 10) { const i = s.corpses.findIndex((c) => dist(c, u) < 9); if (i >= 0) { const c = s.corpses[i]; s.corpses.splice(i, 1); u.age++; u.hp = Math.min(u.max, u.hp + u.max * .05); s.ev.push({ k: 'art', t: 'swallow', o: u.o, x: c.x, y: c.y, x2: u.x, y2: u.y }); } }
   }
 }

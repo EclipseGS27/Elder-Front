@@ -1,4 +1,6 @@
 // Every number and name in the game. The rules that use them live in sim.ts, tricks.ts and omens.ts.
+/** Squares by multiplying: browsers may round ** differently, and then two players' matches would drift apart. */
+export const sq = (n: number) => n * n;
 export type Faction = 'GC' | 'CC' | 'BG' | 'YS';
 export const FACTIONS: Record<Faction, { name: string; color: string; tag: string; /** For the menu: how hard it is to learn. */ ease: string; blurb: string; build: string }> = {
   GC: { name: 'Great Cthulhu', color: '#1fd68c', tag: 'The tide comes in', ease: 'Easy to learn', blurb: 'Strikes with the tide. Every two minutes the water rises: Gates pay double, and the army you gathered below surfaces all at once.', build: 'It rises on your corruption, on land or on water.' },

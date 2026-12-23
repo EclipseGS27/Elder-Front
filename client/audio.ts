@@ -84,7 +84,7 @@ export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
 }
 
 // Three long tracks: the main menu ("Incantation" by Scott Buckley, CC BY 4.0, credited on the menu), the table and battle. They cross-fade, and each resumes where it left off.
-const TRACKS = { menu: { src: './music/menu.mp3', level: 1 }, table: { src: './music/table.webm', level: 1 }, battle: { src: './music/battle.mp3', level: 0.55 } }; // the battle track is mastered about 6 dB louder
+const TRACKS = { menu: { src: './music/menu.mp3', level: 1 }, table: { src: './music/table.ogg', level: 1 }, battle: { src: './music/battle.mp3', level: 0.55 } }; // the battle track is mastered about 6 dB louder
 type Track = keyof typeof TRACKS;
 const decks: Partial<Record<Track, { audio: HTMLAudioElement; mix: number }>> = {};
 let fader = 0, faded = 0, ducked = 1, duckUntil = 0;
@@ -114,7 +114,7 @@ export function startAmbient() {
   if (decks.table) return;
   for (const k of Object.keys(TRACKS) as Track[]) {
     const audio = new Audio(TRACKS[k].src); audio.loop = true; audio.preload = k === 'menu' ? 'auto' : 'metadata'; audio.volume = 0;
-    audio.onerror = () => { audio.onerror = null; audio.src = k === 'menu' ? TRACKS.table.src : './sfx/ambient.mp3'; syncMusic(); };
+    const spare = k === 'menu' ? [TRACKS.table.src] : k === 'table' ? ['./music/table.webm', './sfx/ambient.mp3'] : ['./sfx/ambient.mp3']; audio.onerror = () => { const s = spare.shift(); if (!s) return; audio.src = s; syncMusic(); };
     decks[k] = { audio, mix: 0 };
   }
   syncMusic();

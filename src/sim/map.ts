@@ -1,4 +1,5 @@
 // The maps. A grid of 1 metre cells: 0 land, 1 water, 2 rock. Both maps are the same when turned round, so no seat is better.
+import { sq } from './data';
 export type PropKind = 'house' | 'hall' | 'shed' | 'church' | 'light' | 'yard' | 'wreck' | 'pillar' | 'wall' | 'arch' | 'monolith' | 'idol' | 'obelisk' | 'tomb';
 /** Something standing on the map. x, y is its middle, w and d the cells it fills, a its quarter turns. */
 export interface Prop { k: PropKind; x: number; y: number; w: number; d: number; a: number }
@@ -17,8 +18,8 @@ function paint({ w, h, wet, ridges, edge, sites, starts, props, gaps, twin }: Pl
     const cx = x + .5, cy = y + .5, [tx, ty] = twin(cx, cy), n = wander(tx * .23 + 3, ty * .23 + 9), n2 = wander(tx * .61 + 40, ty * .61 + 7), rough = (n - .5) * 2.6 + (n2 - .5) * 1.2, side = Math.min(cx, cy, w - cx, h - cy), out = side < 2; let v = wet(cx + (n - .5) * 4, cy + (n2 - .5) * 3) ? 1 : 0;
     for (const [ax, ay, bx, by, r] of ridges) if (segD(cx, cy, [ax, ay], [bx, by]) + rough < r) v = 2;
     if (v === 0 && side < edge(tx, ty) + rough * .8) v = 2; if (out) v = 2;
-    for (const [sx, sy] of sites) if (Math.sqrt((cx - sx) ** 2 + (cy - sy) ** 2) < 9) v = 0;
-    for (const [sx, sy] of starts) if (Math.sqrt((cx - sx) ** 2 + (cy - sy) ** 2) < 17) v = v === 2 && !out ? 0 : v;
+    for (const [sx, sy] of sites) if (Math.sqrt(sq(cx - sx) + sq(cy - sy)) < 9) v = 0;
+    for (const [sx, sy] of starts) if (Math.sqrt(sq(cx - sx) + sq(cy - sy)) < 17) v = v === 2 && !out ? 0 : v;
     land[y * w + x] = v;
   }
   for (const q of gaps) { const tall = q.d > q.w, along = (tall ? q.d : q.w) / 2, thick = (tall ? q.w : q.d) / 2; for (let a = -along - 1; a < along + 1; a++) for (let b = -thick - 4; b < thick + 4; b++) { const end = a < -along || a >= along, i = Math.floor(tall ? q.y + a : q.y + b) * w + Math.floor(tall ? q.x + b : q.x + a); if (!end) land[i] = 0; else if (b >= -thick - 1 && b < thick + 1) land[i] = 2; } }        // the gap, and room to walk up to it
@@ -34,7 +35,7 @@ function harbour(): MapDef {
   const w = 170, h = 100, turn = (p: P[]): P[] => p.map(([x, y]) => [w - x, h - y]);
   const river: P[] = [[0, 8], [40, 24], [85, 50], [130, 76], [170, 92]], fords: P[] = [[62, 37], [108, 63]];
   const near: P[] = [[24, 78], [62, 80], [34, 11]], sites: P[] = [...near, ...turn(near), [85, 50]], starts: P[] = [[24, 78]];
-  const wet = (x: number, y: number) => { let d = 99; for (let i = 1; i < river.length; i++) d = Math.min(d, segD(x, y, river[i - 1], river[i])); return d < 7.7 && !fords.some(([a, b]) => Math.abs((x - a) * .87 + (y - b) * .5) < 4.6) && Math.sqrt((x - 85) ** 2 + (y - 50) ** 2) > 10.5; };
+  const wet = (x: number, y: number) => { let d = 99; for (let i = 1; i < river.length; i++) d = Math.min(d, segD(x, y, river[i - 1], river[i])); return d < 7.7 && !fords.some(([a, b]) => Math.abs((x - a) * .87 + (y - b) * .5) < 4.6) && Math.sqrt(sq(x - 85) + sq(y - 50)) > 10.5; };
   const half: Ridge[] = [[80, 71, 88, 78, 3], [8, 40, 15, 50, 3.4], [51, 94, 58, 97, 3], [101, 84, 97, 97, 3.6], [4, 28, 12, 31, 3], [118, 88, 121, 97, 3], [97, 72, 97.5, 84, 2.6]], ridges = [...half, ...half.map(([a, b, c, d, r]): Ridge => [w - a, h - b, w - c, h - d, r])];
   const town: Prop[] = [prop('light', 11, 30), prop('house', 55, 53, 1), prop('hall', 65, 56), prop('house', 44, 45), prop('shed', 34, 42), prop('church', 75, 88), prop('house', 84, 92), prop('yard', 66, 92), prop('house', 76, 65, 1), prop('shed', 95, 72), prop('house', 105, 77, 1), prop('hall', 91, 85, 1), prop('house', 48, 86), prop('idol', 66, 64)];
   const props = [...town, ...town.map((p): Prop => ({ ...p, x: w - p.x, y: h - p.y, a: p.a + 2 }))];
@@ -46,8 +47,8 @@ function coast(): MapDef {
   const n = 240, c = n / 2, rot = ([x, y]: P): P => [n - y, x], four = (p: P): P[] => { const o = [p]; for (let i = 0; i < 3; i++) o.push(rot(o[i])); return o; };
   const home = four([34, 34]), second = four([76, 30]), mid = four([c, 36]), sites: P[] = [...home, ...second, ...mid, [c, c]];
   const bank = four([70, 70]), wet = (x: number, y: number) => {
-    const d = Math.sqrt((x - c) ** 2 + (y - c) ** 2); if (d > 40 && d < 54 && Math.min(Math.abs(x - c), Math.abs(y - c)) > 9) return true;                // a ring of water round the ruined city, with four causeways
-    return bank.some(([a, b]) => segD(x, y, [a, b], [a < c ? 6 : n - 6, b < c ? 6 : n - 6]) < 6 && Math.sqrt((x - (a < c ? 34 : n - 34)) ** 2 + (y - (b < c ? 34 : n - 34)) ** 2) > 15 && Math.sqrt((x - (a < c ? 45 : n - 45)) ** 2 + (y - (b < c ? 45 : n - 45)) ** 2) > 12);
+    const d = Math.sqrt(sq(x - c) + sq(y - c)); if (d > 40 && d < 54 && Math.min(Math.abs(x - c), Math.abs(y - c)) > 9) return true;                // a ring of water round the ruined city, with four causeways
+    return bank.some(([a, b]) => segD(x, y, [a, b], [a < c ? 6 : n - 6, b < c ? 6 : n - 6]) < 6 && Math.sqrt(sq(x - (a < c ? 34 : n - 34)) + sq(y - (b < c ? 34 : n - 34))) > 15 && Math.sqrt(sq(x - (a < c ? 45 : n - 45)) + sq(y - (b < c ? 45 : n - 45))) > 12);
   };
   const ridges = ([[93, 60, 104, 65, 3.4], [44, 66, 55, 72, 3.4], [95, 12, 99, 24, 3.2], [18, 84, 27, 92, 3.8], [8, 56, 16, 65, 3.4], [134, 61, 145, 56, 3.2], [60, 20, 63, 27, 2.8], [140, 14, 146, 22, 3], [98, 26, 92, 44, 2.4]] as Ridge[]).flatMap(([a, b, d, e, r]) => { const p = four([a, b]), q = four([d, e]); return p.map((v, i): Ridge => [...v, ...q[i], r]); });
   const gaps = four([95.5, 34]).map(([x, y], i) => ({ x, y, w: i % 2 ? 6 : 3, d: i % 2 ? 3 : 6 }));

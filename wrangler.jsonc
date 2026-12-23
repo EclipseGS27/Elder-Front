@@ -1,0 +1,10 @@
+// The hosted game: server/worker.ts plus the built client. Cloudflare runs "npm run build" and then "npx wrangler deploy" on every push to main.
+{
+  "name": "elder-front",
+  "main": "server/worker.ts",
+  "workers_dev": true,
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "dist", "binding": "ASSETS", "not_found_handling": "none" },
+  "durable_objects": { "bindings": [{ "name": "TABLES", "class_name": "Table" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Table"] }]
+}

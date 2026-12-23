@@ -1,6 +1,6 @@
 // The whole game with no screen: 20 steps a second, the same result on every machine from the same orders.
 // Only + - * / and sqrt touch positions, because browsers disagree about sine and friends. No Math.random and no clock in here.
-import { BUILDS, FACTIONS, FINISH, GOD, OMENS, OMEN_AT, ROSTER, RULES, UNITS, buildCost, buildName, doomGates, type BuildKind, type Faction, type UnitType } from './data';
+import { sq, BUILDS, FACTIONS, FINISH, GOD, OMENS, OMEN_AT, ROSTER, RULES, UNITS, buildCost, buildName, doomGates, type BuildKind, type Faction, type UnitType } from './data';
 import type { MapDef } from './map';
 import { Paths } from './path';
 import { TRICKS } from './tricks';
@@ -31,6 +31,7 @@ export type Cmd =
   | { p: number; c: 'order'; u: number[]; o: Order; q?: boolean } | { p: number; c: 'trick'; u: number[]; x: number; y: number; id?: number } 
   | { p: number; c: 'surface'; x: number; y: number } | { p: number; c: 'build'; k: BuildKind; x: number; y: number } | { p: number; c: 'scrap'; id: number } | { p: number; c: 'summon'; t: UnitType } | { p: number; c: 'unsummon'; id: number }
   | { p: number; c: 'omen'; i: number; x: number; y: number } | { p: number; c: 'ritual' } | { p: number; c: 'shelter'; id: number; on: boolean } | { p: number; c: 'walk'; id: number; x: number; y: number }
+  /** Only the server sends this one: a computer takes a player's place, or gives it back. */ | { p: number; c: 'seat'; bot: Level | null; name: string }
   | { p: number; c: 'learn'; id: string } | { p: number; c: 'auto'; id: number; t: UnitType | null } | { p: number; c: 'rally'; id: number; x?: number; y?: number };
 export type Ev = { k: string; x?: number; y?: number; id?: number; id2?: number; o?: number; t?: string; n?: number; x2?: number; y2?: number };
 export interface Seat { f: Faction; team: number; bot?: Level; name?: string; help?: boolean }
@@ -54,7 +55,7 @@ export class Sim {
     this.sides = new Set(seats.map((s) => s.team)).size; this.need = doomGates(seats.length, this.sides);
     for (const s of map.sites) { let wet = false; for (let y = -16; y <= 16 && !wet; y++) for (let x = -16; x <= 16; x++) if (x * x + y * y < 256 && this.landAt(s.x + x, s.y + y) === 1) { wet = true; break; } const g: Gate = { e: 'g', id: this.ids++, site: this.gates.length, x: s.x, y: s.y, o: -1, hp: 0, max: RULES.gateHp, done: 0, capBy: -1, cap: 0, r: 0, hidden: false, seen: 0, known: 0, wet, count: 0, born: 0, cell: 0, pay: 0, sap: 0 }; this.gates.push(g); this.ents.set(g.id, g); this.block(s.x, s.y, 3, g.id); }
     seats.forEach((s, i) => {
-      this.players.push({ f: s.f, team: s.team, bot: s.bot ? { level: s.bot, plan: '', target: -1, wave: 0, fell: 0, next: 0, band: [], home: 0 } : null, name: s.name ?? FACTIONS[s.f].name, power: RULES.startPower, doom: 0, omens: [0, 0, 0], sup: 0, supMax: 0, alive: true, homeless: 0, gods: 0, seen: 0, deep: [], boil: null, arts: [], lore: 0, loreAll: 0, offer: [], help: !!s.help, reformed: false, n: { kills: 0, lost: 0, cult: 0, caught: 0, lostCult: 0, raised: 0, spoiled: 0, ate: 0, gave: 0, made: 0, claps: 0 } });
+      this.players.push({ f: s.f, team: s.team, bot: s.bot ? this.mind(s.bot) : null, name: s.name ?? FACTIONS[s.f].name, power: RULES.startPower, doom: 0, omens: [0, 0, 0], sup: 0, supMax: 0, alive: true, homeless: 0, gods: 0, seen: 0, deep: [], boil: null, arts: [], lore: 0, loreAll: 0, offer: [], help: !!s.help, reformed: false, n: { kills: 0, lost: 0, cult: 0, caught: 0, lostCult: 0, raised: 0, spoiled: 0, ate: 0, gave: 0, made: 0, claps: 0 } });
       const at = map.starts[i], g = this.gates[at.site]; this.addBuild('heart', i, at.x, at.y, 1); g.o = i; g.hp = g.max; g.done = 1; g.r = 14; this.spots.push({ x: g.x, y: g.y, r: 14, max: RULES.stain, o: i, keep: true, kind: 'gate', id: g.id });
       for (let k = 0; k < RULES.firstCult; k++) { const u = this.addUnit('Acolyte', i, g.x + (k % 2 ? 2.4 : -2.4) * (k < 4 ? 1 : 1.9), g.y + (k % 4 < 2 ? 2.4 : -2.4)); u.ord = k < RULES.chanters ? { k: 'chant', id: g.id } : { k: 'idle' }; }
     });
@@ -62,6 +63,7 @@ export class Sim {
   }
   // ------------------------------------------------------------------ small helpers
   rnd() { this.seed = (this.seed + 0x6d2b79f5) | 0; let t = Math.imul(this.seed ^ (this.seed >>> 15), 1 | this.seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+  private mind(level: Level): Mind { return { level, plan: '', target: -1, wave: 0, fell: 0, next: 0, band: [], home: 0 }; }
   send(c: Cmd) { this.cmds.push(c); }
   /** Has this player learned that secret? */
   knows(o: number, id: string) { return o >= 0 && this.players[o].arts.includes(id); }
@@ -112,7 +114,7 @@ export class Sim {
     const c = [[x, y], [x0 + .5, y0 + .5], [x0 + s - .5, y0 + .5], [x0 + .5, y0 + s - .5], [x0 + s - .5, y0 + s - .5]]; return c.every(([a, b]) => this.stainAt(a, b) === p && !this.edge[this.cell(a, b)]);
   }
   whyUnit(p: number, t: UnitType): string { const pl = this.players[p], d = UNITS[t]; if (d.god) return 'Woken at the Altar'; if (d.meek) return 'Not summoned'; if (!this.owns(p, d.from)) return `Needs a ${buildName(d.from, pl.f)}`; if (t === 'KingInYellow' && (this.units.some((u) => u.o === p && u.t === t) || this.circles.some((c) => c.o === p && c.t === t))) return 'Only one King'; if (d.giant && hasGiant(this, p)) return 'Only one at a time'; if (d.giant && wisdom(this, p) < RULES.giantAt) return `Needs ${RULES.giantAt} secrets`; if (!this.builds.some((b) => b.o === p && able(this, b, t))) return 'Its building is not ready'; if (pl.sup + d.sup > pl.supMax) return 'Not enough supply: take more Gates'; if (pl.power < this.unitCost(p, t)) return 'Not enough Power'; if (!this.builds.some((b) => b.o === p && b.on && able(this, b, t))) return 'Its building has stopped working'; return (pl.f === 'GC' && t !== 'Acolyte') || berth(this, p, t) ? '' : 'Enemies are too close'; }
-  canCircle(p: number, x: number, y: number) { if (this.shut(x, y)) return false; if (this.players[p].f === 'CC') { if (!this.lit(p, x, y) || !(this.builds.some((b) => b.o === p && b.done >= 1 && d2(b.x, b.y, x, y) < (BUILDS[b.k].size / 2 + 7) ** 2) || this.gates.some((g) => g.o === p && g.done >= 1 && d2(g.x, g.y, x, y) < 81))) return false; } else if (this.stainAt(x, y) !== p || this.edge[this.cell(x, y)]) return false; for (const u of this.units) if (!this.ally(u.o, p) && this.sees(p, u) && d2(u.x, u.y, x, y) < RULES.circleClear ** 2) return false; return true; }
+  canCircle(p: number, x: number, y: number) { if (this.shut(x, y)) return false; if (this.players[p].f === 'CC') { if (!this.lit(p, x, y) || !(this.builds.some((b) => b.o === p && b.done >= 1 && d2(b.x, b.y, x, y) < sq(BUILDS[b.k].size / 2 + 7)) || this.gates.some((g) => g.o === p && g.done >= 1 && d2(g.x, g.y, x, y) < 81))) return false; } else if (this.stainAt(x, y) !== p || this.edge[this.cell(x, y)]) return false; for (const u of this.units) if (!this.ally(u.o, p) && this.sees(p, u) && d2(u.x, u.y, x, y) < sq(RULES.circleClear)) return false; return true; }
   whyRitual(p: number): string { const pl = this.players[p]; if (!this.owns(p, 'altar')) return 'Needs an Altar'; if (this.units.some((u) => u.o === p && UNITS[u.t].god && !u.copy)) return 'Your god already walks'; if (this.builds.some((b) => b.o === p && b.ritual > 0)) return 'The ritual has begun'; if (this.later.some((l) => l.k === 'reform' && l.o === p)) return 'He is already taking shape again'; if (wisdom(this, p) < RULES.ritualAt) return `Needs ${RULES.ritualAt} secrets`; if (this.units.filter((u) => u.o === p && u.t === 'Acolyte' && !u.copy).length < RULES.ritualBy) return `Needs ${RULES.ritualBy} Acolytes`; if (pl.power < this.ritualCost(p)) return `Needs ${this.ritualCost(p)} Power`; return ''; }
   whyOmen(p: number, i: number): string { const pl = this.players[p]; if (!omenOpen(this, p, i)) return `Needs ${OMEN_AT[i]} ${OMEN_AT[i] === 1 ? 'secret' : 'secrets'}`; if (pl.omens[i] > this.tick) return `Ready in ${Math.ceil((pl.omens[i] - this.tick) / T)} s`; return ''; }
 
@@ -134,6 +136,7 @@ export class Sim {
     else if (c.c === 'summon') summon(this, c.p, c.t);
     else if (c.c === 'unsummon') { const i = pl.deep.findIndex((d) => d.id === c.id); if (i >= 0) { const d = pl.deep[i], b = this.ents.get(d.by); if (b?.e === 'b') b.busy = 0; pl.deep.splice(i, 1); pl.power += this.unitCost(c.p, d.t); this.count(); return; } const k = this.ents.get(c.id); if (k?.e === 'c' && k.o === c.p) { pl.power += this.unitCost(c.p, k.t); this.removeCircle(k); } }
     else if (c.c === 'omen') { if (this.whyOmen(c.p, c.i) || (!this.lit(c.p, c.x, c.y) && !(pl.f === 'YS' && c.i === 0)) || (c.i === 2 ? pl.f === 'BG' && this.shut(c.x, c.y) : !cast(this, c.p, c.i, c.x, c.y))) return; pl.omens[c.i] = this.tick + OMENS[pl.f][c.i].cd * T; if (c.i === 2) { this.later.push({ k: 'omen', at: this.tick + Math.round(RULES.omenWarn * T), o: c.p, i: 2, x: c.x, y: c.y, r: this.omenR(c.p, 2) }); this.ev.push({ k: 'omenwarn', x: c.x, y: c.y, o: c.p, n: this.omenR(c.p, 2), t: OMENS[pl.f][2].name }); } }
+    else if (c.c === 'seat') { pl.bot = c.bot ? this.mind(c.bot) : null; pl.help = !c.bot; pl.name = c.name; this.ev.push({ k: 'seat', o: c.p, n: c.bot ? 1 : 0 }); }
     else if (c.c === 'learn') learn(this, c.p, c.id);
     else if (c.c === 'ritual') { if (this.whyRitual(c.p)) return; const a = this.builds.find((b) => b.o === c.p && b.k === 'altar' && b.done >= 1 && !b.walk); if (!a) return; pl.power -= this.ritualCost(c.p); a.ritual = 1; a.ritualHad = false; this.units.filter((u) => u.o === c.p && u.t === 'Acolyte' && !u.copy).sort((x, y) => dist(x, a) - dist(y, a) || x.id - y.id).slice(0, RULES.ritualBy).forEach((u) => { u.q = []; this.give(u, { k: 'ritual', id: a.id }); });
       this.ev.push({ k: 'ritual', x: a.x, y: a.y, o: c.p, id: a.id }); }

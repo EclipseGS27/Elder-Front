@@ -84,3 +84,10 @@ button:not(:disabled):active { transform: translateY(3px) scale(.965) !important
 .fac em { display: block; font: italic 15px/1.2 var(--body); color: var(--gold); } .todo { margin: 0; padding-left: 24px; } .todo li { margin: 3px 0; } .tick { flex: none !important; padding: 6px 8px; }
 .leaf .todo, .leaf .todo ~ p { font-size: 18px; } .leaf .todo li { margin: 7px 0; } .tome.wide { width: min(1010px, calc(100% - 340px)); z-index: 30; } .tome.wide .pages { grid-template-columns: repeat(3, 1fr); gap: 5px 16px; }
 .offer .shut { position: absolute; right: 6px; top: 1px; z-index: 1; }
+
+/* Playing with friends: the room, the name and code to type in, and what everyone is waiting for. */
+.write { width: 100%; min-width: 0; height: 46px; padding: 0 16px; border: 10px solid transparent; border-image: var(--frame) 64 / 12px stretch; background: var(--leather) center/420px padding-box; color: #fff3cf; font: 700 19px var(--label); user-select: text; } .write::placeholder { color: #8f8468; } .write.code, .invite b { letter-spacing: .16em; text-transform: uppercase; } .write.code::placeholder { letter-spacing: .16em; }
+.write:focus-visible { outline: 0; filter: brightness(1.35); } .seat.solo { grid-template-columns: 1fr; } .opts { min-width: 0; }
+.note { text-align: center; color: var(--gold); } .invite { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px; user-select: text; } .invite b { font: 400 27px/1 var(--title); color: #fff3cf; } .told { font-size: 18px; line-height: 1.35; } .told b { color: var(--gold); } .opts .seat .plate span { text-align: left; } .opts .seat .plate { padding: 3px 10px; } .seat.away { opacity: .6; } .opts .seat .plate:disabled { color: inherit; } .opts .seat .plate.on { color: var(--gold); } .fac.gone img { filter: brightness(.3) saturate(.4); }
+#wait { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); z-index: 34; } #wait .panel { display: flex; align-items: center; gap: 14px; padding: 5px 16px; font: 19px var(--label); white-space: nowrap; } #wait .plate { flex: none; min-width: 120px; }
+.lord b { overflow: hidden; text-overflow: ellipsis; }

@@ -1,5 +1,5 @@
 // The computer player. It only uses what its side can see, and gives the same orders a person could.
-import { BUILDS, GIANT, OMENS, RULES, UNITS, buildCost, type BuildKind, type UnitType } from './data';
+import { sq, BUILDS, GIANT, OMENS, RULES, UNITS, buildCost, type BuildKind, type UnitType } from './data';
 import { T, dist, type Build, type Ent, type Gate, type Sim, type Unit } from './sim';
 import { TRICKS } from './tricks';
 import { hasGiant } from './giants';
@@ -24,7 +24,7 @@ export function think(s: Sim, p: number) {
 
   // ---- cultists: chant, claim, raise buildings, hide from raids
   const count = new Map<number, number>(); for (const u of workers) if (u.ord.id && (u.ord.k === 'chant' || u.ord.k === 'claim')) count.set(u.ord.id, (count.get(u.ord.id) ?? 0) + 1);
-  const danger = (x: number, y: number, r: number) => seen.filter((u) => u.t !== 'Acolyte' && !UNITS[u.t].meek && Math.sqrt((u.x - x) ** 2 + (u.y - y) ** 2) < r);
+  const danger = (x: number, y: number, r: number) => seen.filter((u) => u.t !== 'Acolyte' && !UNITS[u.t].meek && Math.sqrt(sq(u.x - x) + sq(u.y - y)) < r);
   for (const g of gates) if (g.done >= 1) { const bad = danger(g.x, g.y, 13).length > 0 && army.filter((u) => dist(u, g) < 14).length === 0; if (bad !== g.hidden && m.level !== 'easy') s.send({ p, c: 'shelter', id: g.id, on: bad }); }
   if (f === 'YS') for (const b of builds) if (b.done < 1) { const n = workers.filter((u) => u.ord.k === 'build' && u.ord.id === b.id).length; if (n < 2) order(workers.filter((u) => !['build', 'ritual', 'claim'].includes(u.ord.k)).sort((a, z) => dist(a, b) - dist(z, b) || a.id - z.id).slice(0, 3 - n), { k: 'build', id: b.id }); }
   if (ritual) { const n = workers.filter((u) => u.ord.k === 'ritual').length; if (n < RULES.ritualBy) order(workers.filter((u) => u.ord.k !== 'ritual').sort((a, b) => dist(a, altar) - dist(b, altar) || a.id - b.id).slice(0, RULES.ritualBy - n), { k: 'ritual', id: altar.id }); }
@@ -57,7 +57,7 @@ export function think(s: Sim, p: number) {
 
   // ---- Great Cthulhu's reserve: up beside whatever is under attack, or by the enemy when the tide is high
   if (f === 'GC' && !whySurface(s, p)) { const sup = waiting(s, p).reduce((n, d) => n + UNITS[d.t].sup, 0), hurt = [...builds, ...gates].find((b) => danger(b.x, b.y, 15).some((u) => UNITS[u.t].dps > 5)), prey = s.high ? aim(s, p, home) : undefined;
-    const spot = (c: { x: number; y: number }, r: number) => { let best: [number, number] | null = null, bd = 1e9; for (let i = 0; i < 50; i++) { const x = c.x + (s.rnd() - .5) * r * 2, y = c.y + (s.rnd() - .5) * r * 2, d = (x - c.x) ** 2 + (y - c.y) ** 2; if (d < bd && canSurface(s, p, x, y)) { bd = d; best = [x, y]; } } if (best) s.send({ p, c: 'surface', x: best[0], y: best[1] }); return !!best; };
+    const spot = (c: { x: number; y: number }, r: number) => { let best: [number, number] | null = null, bd = 1e9; for (let i = 0; i < 50; i++) { const x = c.x + (s.rnd() - .5) * r * 2, y = c.y + (s.rnd() - .5) * r * 2, d = sq(x - c.x) + sq(y - c.y); if (d < bd && canSurface(s, p, x, y)) { bd = d; best = [x, y]; } } if (best) s.send({ p, c: 'surface', x: best[0], y: best[1] }); return !!best; };
     if (hurt) { if (!spot(hurt, 14)) spot(home, 11); } else if (sup >= 10 && prey && spot(prey, 30)) { /* they come up on the enemy's shore */ } else if (sup >= 18 || reserveSup(s, p) >= 21 || (s.high && sup >= 8)) spot(home, 11); }
   // ---- the army: defend first, then attack in waves, and run when it goes badly
   const wild = seen.find((u) => u.t === 'Cell'); if (wild) order(army.filter((u) => u.ord.k !== 'attack').sort((a, b) => dist(a, wild) - dist(b, wild) || a.id - b.id).slice(0, 2), { k: 'attack', id: wild.id });
@@ -95,7 +95,7 @@ function aim(s: Sim, p: number, from: { x: number; y: number }, rite?: Build): G
 function place(s: Sim, p: number, k: BuildKind, gates: Gate[], home: { x: number; y: number }) {
   const guard = !!BUILDS[k].guard, own = (g: Gate) => s.builds.filter((b) => b.o === p && b.k === k && dist(b, g) < 16).length, ok = gates.filter((g) => g.done >= 1), g = guard ? ok.sort((a, b) => own(a) - own(b) || dist(b, home) - dist(a, home) || a.id - b.id)[0] : ok.sort((a, b) => dist(a, home) - dist(b, home) || a.id - b.id)[0]; if (!g) return;
   const gap = BUILDS[k].size / 2 + 1.5, cx = s.map.w / 2, cy = s.map.h / 2; let best: [number, number] | null = null, bs = 1e9;
-  for (let i = 0; i < 48; i++) { const c = guard || (i % 3 && k !== 'altar' && k !== 'pit') ? g : home, x = c.x + (s.rnd() - .5) * (guard ? 24 : 46), y = c.y + (s.rnd() - .5) * (guard ? 24 : 46), [a, b] = s.snap(k, x, y); if (!s.fits(p, k, a, b)) continue; if (s.builds.some((q) => Math.abs(q.x - a) < BUILDS[q.k].size / 2 + gap && Math.abs(q.y - b) < BUILDS[q.k].size / 2 + gap)) continue; const v = guard ? Math.sqrt((a - cx) ** 2 + (b - cy) ** 2) : -Math.sqrt((a - cx) ** 2 + (b - cy) ** 2) * .3 + dist({ x: a, y: b }, home); if (v < bs) { bs = v; best = [a, b]; } }
+  for (let i = 0; i < 48; i++) { const c = guard || (i % 3 && k !== 'altar' && k !== 'pit') ? g : home, x = c.x + (s.rnd() - .5) * (guard ? 24 : 46), y = c.y + (s.rnd() - .5) * (guard ? 24 : 46), [a, b] = s.snap(k, x, y); if (!s.fits(p, k, a, b)) continue; if (s.builds.some((q) => Math.abs(q.x - a) < BUILDS[q.k].size / 2 + gap && Math.abs(q.y - b) < BUILDS[q.k].size / 2 + gap)) continue; const v = guard ? Math.sqrt(sq(a - cx) + sq(b - cy)) : -Math.sqrt(sq(a - cx) + sq(b - cy)) * .3 + dist({ x: a, y: b }, home); if (v < bs) { bs = v; best = [a, b]; } }
   if (best) s.send({ p, c: 'build', k, x: best[0], y: best[1] });
 }
 export const LEVELS: { id: Level; name: string; about: string }[] = [{ id: 'easy', name: 'Easy', about: 'Slow to build, attacks late. Start here' }, { id: 'normal', name: 'Normal', about: 'Uses tricks and Omens, wakes its god' }, { id: 'hard', name: 'Hard', about: 'Expands fast and never stops attacking' }];

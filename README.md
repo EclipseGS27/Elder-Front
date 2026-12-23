@@ -10,7 +10,7 @@ npm run dev
 ```
 Then open the address it prints. PC with mouse and keyboard.
 
-Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-Front/ once GitHub Pages is on (Settings > Pages > Source: GitHub Actions).
+`docs/online.md` covers playing with friends and putting the game on Cloudflare. GitHub Pages (Settings > Pages > Source: GitHub Actions) can publish it too, but only for matches against the computer.
 
 ## What is in it
 - Four factions: Great Cthulhu, Crawling Chaos, Black Goat, Yellow Sign. Each has 7 creatures, one of them a Great Old servant, 7 buildings, 10 secrets, 3 Omens and its own way to play. Black Goat is the easiest to learn.
@@ -18,7 +18,8 @@ Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-F
 - Computer players at three levels. Easy leaves you alone for eight minutes and then sends small groups.
 - A guided start: the line at the top always gives the next step, the card to click glows, and an arrow points at the place it means.
 - Your side looks after itself: creatures use their tricks at good moments, idle Acolytes go back to work, and chanters hide from danger.
-- Not in it yet: online play, Graphics levels, saved matches.
+- Play with friends: 2 to 4 players by link or code, computers in the empty seats, rejoin after a drop.
+- Not in it yet: Graphics levels, saved matches.
 
 ## How the factions differ
 - **Great Cthulhu**: the tide rises every two minutes and doubles what its Gates pay. Its army gathers unseen below and surfaces together (T).

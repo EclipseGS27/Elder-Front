@@ -1,5 +1,5 @@
 // The free map powers, and the zones some of them leave behind.
-import { OMENS, UNITS } from './data';
+import { sq, OMENS, UNITS } from './data';
 import { shallows } from './ways';
 import { T, dist, type Sim } from './sim';
 export interface Zone { k: 'flood' | 'dark' | 'wind' | 'moon' | 'act' | 'rain'; /** Follows this creature. */ on?: number; x: number; y: number; r: number; o: number; until: number }
@@ -8,7 +8,7 @@ export function castOmen(s: Sim, o: number, i: number, x: number, y: number): bo
   switch (f + i) {
     case 'GC0': return zone('flood', n);
     case 'GC1': for (const u of foes()) if (!UNITS[u.t].god) u.sleep = t + n * T; return true;
-    case 'GC2': { const { w, h } = s.map; for (let b = Math.floor(y - r * .6); b < y + r * .6; b++) for (let a = Math.floor(x - r * .6); a < x + r * .6; a++) if (a > 2 && b > 2 && a < w - 2 && b < h - 2 && (a - x) ** 2 + (b - y) ** 2 < r * r * .36 && s.land[b * w + a] === 1) s.land[b * w + a] = 0; s.paths.changed(); s.shore = shallows(w, h, s.land); s.ground(x, y, r, o, 'isle'); for (const u of foes()) { s.damage(u, n, null, o); u.stun = t + T; } return true; }
+    case 'GC2': { const { w, h } = s.map; for (let b = Math.floor(y - r * .6); b < y + r * .6; b++) for (let a = Math.floor(x - r * .6); a < x + r * .6; a++) if (a > 2 && b > 2 && a < w - 2 && b < h - 2 && sq(a - x) + sq(b - y) < r * r * .36 && s.land[b * w + a] === 1) s.land[b * w + a] = 0; s.paths.changed(); s.shore = shallows(w, h, s.land); s.ground(x, y, r, o, 'isle'); for (const u of foes()) { s.damage(u, n, null, o); u.stun = t + T; } return true; }
     case 'CC0': return zone('dark', n);
     case 'CC1': { const f = foes().filter((u) => !UNITS[u.t].god && !UNITS[u.t].meek && !u.copy).sort((a, b) => UNITS[b.t].sup - UNITS[a.t].sup || a.id - b.id).slice(0, n); for (const u of f) { const c = s.addUnit(u.t, o, u.x + 1, u.y + 1); c.copy = t + 30 * T; c.ord = { k: 'amove', x, y }; s.ev.push({ k: 'rise', id: c.id, x: c.x, y: c.y, o }); } return f.length > 0; }
     case 'CC2': return zone('wind', n);
