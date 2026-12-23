@@ -59,6 +59,10 @@ class Solid:
         if not(np.allclose(A,np.eye(3)) and q==1 and not b.any()):
             P=np.stack([X.ravel()-b[0],Y.ravel()-b[1],Z.ravel()-b[2]],1)@A/q;sh=X.shape;X,Y,Z=[P[:,a].reshape(sh) for a in range(3)]
         d=(np.asarray(f(X,Y,Z),np.float32)*q);sl=tuple(slice(a,c) for a,c in zip(i0,i1));D=s.D[sl]
+        if getattr(s,'mat',None) is not None:
+            w=s.mat[sl]
+            if op=='+':w[d<D]=s.m
+            elif s.cut:w[(-d>D-s.h)&(d<s.h*2.5)]=s.cut
         if op=='-': d=-d
         if k>0:
             if op=='+': e=np.maximum(k-np.abs(D-d),0)/k;r=np.minimum(D,d)-e*e*k*.25

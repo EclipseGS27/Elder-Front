@@ -8,7 +8,7 @@ import { T, type Build, type Ent, type Ev, type Gate, type Sim, type Unit, type 
 import { buildingMesh, gateDress, gateHole, gateMesh, glowOf, light as burn, walkingLeg } from './builds';
 import { Chart, FAR, far, gateMark, houseMark, unitMark } from './table';
 import { Grip, LEFT, lay, type Hold } from './finish';
-import { barricade, growth, post, quarry, wears } from './gear';
+import { barricade, flank, growth, post, wears } from './gear';
 import { Creature, preload, withModel, writhe } from './creature';
 import { Ground } from './ground';
 import { SUN, skyLight } from './env';
@@ -62,7 +62,7 @@ export class View {
     this.sheet = new Chart(s.map); this.scene.add(this.sheet.mesh); for (const o of [this.pads, this.area, this.sheet.mesh]) o.layers.enable(1); this.lens = new Lens(gl, this.scene, this.camera); const home = s.builds.find((b) => b.o === me); if (home) this.target.set(home.x, 0, home.y);
     for (const g of s.gates) { const root = new THREE.Group(), stones = gateMesh(), light = new THREE.Mesh(new THREE.CircleGeometry(1, 32), mark(3, '#fff')); root.add(stones); light.visible = false; root.add(light); root.position.set(g.x, 0, g.y); root.rotation.y = .5; this.scene.add(root); this.doors.set(g.id, { g, root, stones, light, o: -1, lv: 0, up: 0 }); if (s.map.sites[g.site]?.rich) root.scale.setScalar(1.28); }
     for (const w of s.walls) { const root = barricade(w.w, w.d); root.position.set(w.x, 0, w.y); this.scene.add(root); this.fences.set(w.id, { w, root, fall: 0 }); }
-    this.mist(look.far); quarry([...new Set(s.players.map((p) => p.f))]);
+    this.mist(look.far);
   }
   /** Fog banks: soft sheets of mist that turn slowly where they lie. */
   private mist(color: string) {
@@ -168,7 +168,7 @@ export class View {
     }
     for (const h of this.ruins) { h.fall += dt; h.root.position.y = -h.fall * h.fall * 5; h.root.rotation.z = h.fall * .12; if (h.fall > 1.7) this.scene.remove(h.root); } this.ruins = this.ruins.filter((h) => h.fall <= 1.7);
     for (const [id, w] of this.fences) { if (!s.ents.has(id)) w.fall += dt; const e = w.w, k = w.fall; if (k) { w.root.position.y = -k * k * 4; w.root.scale.y = Math.max(.1, 1 - k * .9); if (k > 1) { this.scene.remove(w.root); this.fences.delete(id); } } else w.root.scale.y = .72 + .28 * e.hp / e.max; }
-    for (const d of this.doors.values()) { const g = d.g, known = g.o >= 0 && (s.ally(g.o, this.me) || (g.known & bit) !== 0), lv = known && g.post ? g.post * 10 + g.o : 0; if (lv !== d.lv) { if (d.post) d.root.remove(d.post); d.post = undefined; d.lv = lv; d.up = 0; if (lv) { d.post = post(s.players[g.o].f, g.post); d.post.rotation.y = -.5; d.root.add(d.post); d.post.scale.setScalar(1 / d.root.scale.x); } } if (d.post) { d.up = Math.min(1, d.up + dt * .8); const e = 1 - (1 - d.up) ** 3; d.post.position.y = -4.5 * (1 - e); } if (g.postUp && known && Math.random() < dt * 9) { const a = Math.random() * 6.28; this.vfx.dust(v3(g.x + Math.cos(a) * 6.6, 0, g.y + Math.sin(a) * 6.6), 1.1, '#4c463f', 2); } const wants = known && g.done >= 1 && this.carries(g.o, 'gate'); if (wants !== !!d.grown) { if (d.grown) d.root.remove(d.grown); d.grown = wants ? growth(s.players[g.o].f, 3.6) : undefined; if (d.grown) d.root.add(d.grown); }
+    for (const d of this.doors.values()) { const g = d.g, known = g.o >= 0 && (s.ally(g.o, this.me) || (g.known & bit) !== 0), lv = known && g.post ? g.post * 10 + g.o : 0; if (lv !== d.lv) { if (d.post) d.root.remove(d.post); d.post = undefined; d.lv = lv; d.up = 0; if (lv) { d.post = post(s.players[g.o].f, g.post); d.post.rotation.y = -.5; d.root.add(d.post); d.post.scale.setScalar(1 / d.root.scale.x); } } if (d.post) { d.up = Math.min(1, d.up + dt * .8); const e = 1 - (1 - d.up) ** 3; d.post.position.y = -4.5 * (1 - e); } if (g.postUp && known && Math.random() < dt * 9) { const a = Math.random() * 6.28; this.vfx.dust(v3(g.x + Math.cos(a) * 6.6, 0, g.y + Math.sin(a) * 6.6), 1.1, '#4c463f', 2); } const wants = known && g.done >= 1 && this.carries(g.o, 'gate'); if (wants !== !!d.grown) { if (d.grown) d.root.remove(d.grown); d.grown = wants ? flank(s.players[g.o].f) : undefined; if (d.grown) d.root.add(d.grown); }
       const o = g.o >= 0 && ((g.known & bit) || s.ally(g.o, this.me)) ? g.o : -1; if (o !== d.o) { if (d.dress) d.root.remove(d.dress); d.dress = undefined; d.o = o; if (o >= 0) { const w = gateHole(s.players[o].f); d.light.position.y = w.y; d.light.scale.setScalar(w.r * 1.06); d.root.add(d.dress = gateDress(s.players[o].f)); (d.light.material as THREE.ShaderMaterial).uniforms.c.value.set(FACTIONS[s.players[o].f].color); } } d.light.visible = o >= 0; const m = (d.light.material as THREE.ShaderMaterial).uniforms; m.t.value = this.clock; m.a.value = (g.hidden ? .25 : 1) * (.2 + .8 * g.done) * (this.lit(g.x, g.y) ? 1 : .3); if (d.dress) { d.dress.visible = g.done > .5; const k = d.dress.scale.x, to = o >= 0 && s.players[o].f === 'BG' ? 1 + .14 * ripeness(s, g) : 1; if (Math.abs(k - to) > .001) d.dress.scale.setScalar(k + (to - k) * Math.min(1, dt)); } d.stones.visible = !(d.dress?.visible && d.dress.userData.real); }
   }
   private dressing(dt: number) {

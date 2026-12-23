@@ -7,9 +7,17 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 /** Paint that counts as light: hue from, hue to, least saturation, least brightness. TURN is degrees, for a Tripo model whose front is not at +X. Models from tools/sculpt already face the right way. */
 const HUE = { GC: [98, 172, .31, .36], CC: [190, 250, .5, .42], BG: [346, 376, .55, .42], YS: [22, 42, .74, .58] }, TURN = { 'GC-eye': -180 }, TUNE = { 'GC-eye': [72, 175, .36, .36], 'GC-signature': [118, 172, .36, .2] };
 const TINT = { GC: [40, 255, 140], CC: [60, 130, 255], BG: [255, 50, 25], YS: [255, 165, 40] }; const ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-const names = PICK.length ? PICK : fs.readdirSync(RAW).filter((f) => /^(GC|CC|BG|YS|GATE)-[a-zA-Z]+\.glb$/.test(f)).map((f) => f.slice(0, -4));
+const names = PICK.length ? PICK : fs.readdirSync(RAW).filter((f) => /^(GC|CC|BG|YS|GATE|WALL|GEAR)-[a-zA-Z]+\.glb$/.test(f)).map((f) => f.slice(0, -4));
 fs.mkdirSync(OUT, { recursive: true });
+/** Sets of small pieces from tools/sculpt/clay.py: they keep their places, their names and their own light. */
+const kit = async (n) => {
+  const dir = OUT.replace(/buildings$/, 'pieces'), doc = await io.read(`${RAW}/${n}.glb`), mat = doc.getRoot().listMaterials()[0]; fs.mkdirSync(dir, { recursive: true }); doc.createExtension(EXTTextureWebP).setRequired(true); await doc.transform(dequantize());
+  const N = 2048; for (const [t, size, q] of [[mat.getBaseColorTexture(), N, 88], [mat.getNormalTexture(), N, 86], [mat.getMetallicRoughnessTexture(), N / 2, 84], [mat.getEmissiveTexture(), N / 2, 86]]) t.setImage(await sharp(Buffer.from(t.getImage())).resize(size, size).webp({ quality: q }).toBuffer()).setMimeType('image/webp');
+  await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' })); await io.write(`${dir}/${n}.glb`, doc);
+  console.log(n, doc.getRoot().listNodes().filter((x) => x.getMesh()).map((x) => `${x.getName()} ${x.getMesh().listPrimitives().reduce((a, p) => a + p.getIndices().getCount() / 3, 0)}`).join(', '), (fs.statSync(`${dir}/${n}.glb`).size / 1024 | 0) + 'KB');
+};
 for (const n of names) {
+  if (/^(WALL|GEAR)-/.test(n)) { await kit(n); continue; }
   const doc = await io.read(`${RAW}/${n}.glb`), root = doc.getRoot(); await doc.transform(dequantize(), flatten());
   for (const nd of root.listNodes()) if (nd.getMesh()) clearNodeTransform(nd);
   const hand = /trimesh/.test(fs.readFileSync(`${RAW}/${n}.glb`).subarray(0, 400).toString('latin1')), a = (hand ? 0 : TURN[n] ?? -90) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), min = [9, 9, 9], max = [-9, -9, -9], v = [0, 0, 0], prims = root.listMeshes().flatMap((m) => m.listPrimitives());

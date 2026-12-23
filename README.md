@@ -78,6 +78,8 @@ To change a sculpted one:
 2. `python tools/sculpt/make.py -q BG-den` draws the shape over the art in `tools/sculpt/out`. Without `-q` it makes the painted `.glb` there, in about a minute and a half.
 3. `node tools/buildings.mjs tools/sculpt/out BG-den` shrinks and lights it and saves it in `client/public/models/buildings`.
 
+Gate posts, barricades, Lore growths and what upgrades put on creatures have no drawing. Their shapes are in `WALL.py` and `GEAR.py`, and `clay.py` paints them by material: pale on edges, dark in cracks, moss on top, light in veins. The materials are the list `M` in `clay.py`. `python tools/sculpt/clay.py [-q] WALL-GC GEAR-BG`, then `node tools/buildings.mjs tools/sculpt/out WALL-GC GEAR-BG`, which saves them in `client/public/models/pieces`.
+
 Python needs numpy, scipy, numba, opencv-python-headless, scikit-image, trimesh, pillow, xatlas and fast-simplification.
 
 To add one made elsewhere, save it as `<faction>-<kind>.glb` and run step 3 on its folder. If it faces the wrong way, set its angle in `TURN` in that script.

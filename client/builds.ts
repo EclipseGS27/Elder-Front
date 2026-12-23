@@ -108,7 +108,7 @@ export async function loadBuildings() {
 }
 export const buildingMesh = (f: Faction, k: BuildKind): THREE.Group => models.get(`${f}-${k}`)?.body.clone() ?? make(`${f}-${k}`, FACTIONS[f].color, R[f][k]);
 /** Set how brightly a building's light burns. */
-export function light(body: THREE.Object3D, color: string, k: number) { const r = models.get(body.userData.real); if (r) { const m = shade(r, k * 1.6); body.traverse((o) => { const b = o as THREE.Mesh; if (b.isMesh) b.material = m; }); return; } const g = body.getObjectByName('glow') as THREE.Mesh | undefined; if (g) g.material = glowOf(color, k); }
+export function light(body: THREE.Object3D, color: string, k: number) { const r = models.get(body.userData.real); if (r) { const m = shade(r, k * 1.6); body.traverse((o) => { const b = o as THREE.InstancedMesh; if (b.isMesh && !b.isInstancedMesh) b.material = m; /* Lore growths keep their own. */ }); return; } const g = body.getObjectByName('glow') as THREE.Mesh | undefined; if (g) g.material = glowOf(color, k); }
 /** The opening the Gate's light fills: its middle height and its radius. */
 export const gateHole = (f?: Faction) => (f && models.get(`GATE-${f}`)?.hole) || models.get('GATE-plain')?.hole || { y: 2.95, r: 1.62 };
 /** The Gate's stones; the light inside is added by the view in its owner's colour. */
