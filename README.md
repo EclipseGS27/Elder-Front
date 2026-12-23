@@ -27,7 +27,8 @@ Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-F
 | `src/sim/bot.ts` | Computer players. They send the same commands a person does. |
 | `src/sim/map.ts`, `path.ts` | Maps and finding the way |
 | `client/main.ts` | Menu, clock, mouse and keyboard |
-| `client/hud.ts` | Side panel, map, selection, Omens, Spellbooks |
+| `client/hud.ts` | The match panels, laid out like Red Alert 3: map, supply bar, Power, tabs and cards down the right; selection bottom right; Omens on the left; Doom and Spellbooks bottom left |
+| `tools/ui.py` | Makes each faction's own frames and the mouse pointers from the painted art |
 | `client/view.ts` | Puts the match on screen |
 | `client/walk.ts` | Hand-made walks for every creature |
 | `client/builds.ts` | Loads the building models, with simple stand-ins for any not made yet |

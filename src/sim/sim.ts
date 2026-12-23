@@ -24,7 +24,7 @@ export interface Player {
 }
 export type Cmd =
   | { p: number; c: 'order'; u: number[]; o: Order; q?: boolean } | { p: number; c: 'trick'; u: number[]; x: number; y: number; id?: number } | { p: number; c: 'power'; u: number[]; x: number; y: number }
-  | { p: number; c: 'prep'; k: BuildKind } | { p: number; c: 'build'; k: BuildKind; x: number; y: number } | { p: number; c: 'scrap'; id: number } | { p: number; c: 'summon'; t: UnitType; x: number; y: number } | { p: number; c: 'unsummon'; id: number }
+  | { p: number; c: 'prep'; k: BuildKind } | { p: number; c: 'unprep' } | { p: number; c: 'build'; k: BuildKind; x: number; y: number } | { p: number; c: 'scrap'; id: number } | { p: number; c: 'summon'; t: UnitType; x: number; y: number } | { p: number; c: 'unsummon'; id: number }
   | { p: number; c: 'omen'; i: number; x: number; y: number } | { p: number; c: 'ritual' } | { p: number; c: 'shelter'; id: number; on: boolean } | { p: number; c: 'walk'; id: number; x: number; y: number };
 export type Ev = { k: string; x?: number; y?: number; id?: number; id2?: number; o?: number; t?: string; n?: number; x2?: number; y2?: number };
 export interface Seat { f: Faction; team: number; bot?: Level; name?: string }
@@ -118,6 +118,7 @@ export class Sim {
       if (pl.f === 'GC' && this.has(c.p, 'Submerge') && this.wet(c.x, c.y) && this.lit(c.p, c.x, c.y)) for (const u of c.u.map(mine)) { if (u && u.t !== 'Acolyte') { u.q = []; this.give(u, { k: 'dive', x: c.x, y: c.y }); } }
       if (pl.f === 'YS' && this.has(c.p, 'Unnamed')) for (const u of c.u.map(mine)) if (u?.t === 'Hastur' && u.away <= this.tick) { const a = this.units.filter((x) => x.o === c.p && x.t === 'Acolyte').sort((a, b) => d2(a.x, a.y, c.x, c.y) - d2(b.x, b.y, c.x, c.y) || a.id - b.id)[0]; if (a) { this.ev.push({ k: 'blink', id: u.id, x: u.x, y: u.y, x2: a.x, y2: a.y, o: u.o }); u.x = a.x + 2; u.y = a.y + 2; u.away = this.tick + 60 * T; this.give(u, { k: 'idle' }); } }
     } else if (c.c === 'prep') { if (pl.f === 'GC' && !this.why(c.p, c.k) ) { pl.power -= buildCost(c.k, pl.f); pl.prep = { k: c.k, at: this.tick + BUILDS[c.k].time * T }; } }
+    else if (c.c === 'unprep') { const k = pl.ready ?? pl.prep?.k; if (k) { pl.power += buildCost(k, pl.f); pl.ready = null; pl.prep = null; } }
     else if (c.c === 'build') {
       if (pl.f === 'GC') { if (pl.ready !== c.k || !this.fits(c.p, c.k, c.x, c.y)) return; pl.ready = null; this.addBuild(c.k, c.p, ...this.snap(c.k, c.x, c.y), 1); this.ev.push({ k: 'burst', x: c.x, y: c.y, o: c.p }); return; }
       if (this.why(c.p, c.k) || !this.fits(c.p, c.k, c.x, c.y)) return; pl.power -= buildCost(c.k, pl.f); const b = this.addBuild(c.k, c.p, ...this.snap(c.k, c.x, c.y), .01);

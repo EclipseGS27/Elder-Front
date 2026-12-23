@@ -71,3 +71,9 @@ describe('fairness', () => {
   it('has every creature and building in the data', () => { for (const f of FACTION_IDS) for (const t of ROSTER[f]) expect(UNITS[t].from).toBeTruthy(); });
   it('bots finish a match', () => { const s = new Sim(MAPS.harbour(), [{ f: 'CC', team: 0, bot: 'normal' }, { f: 'YS', team: 1, bot: 'normal' }], 4); while (s.winner < 0 && s.tick < 45 * 60 * T) s.step(); expect(s.winner).toBeGreaterThanOrEqual(0); }, 60000);
 });
+describe('taking a building back', () => {
+  it('returns all its Power, while it is being prepared and once it is ready', () => {
+    const s = duel('GC'), p = s.players[0], full = p.power; s.send({ p: 0, c: 'prep', k: 'shrine' }); run(s, 1); expect(p.prep?.k).toBe('shrine'); s.send({ p: 0, c: 'unprep' }); run(s, 1); expect(p.prep).toBeNull(); expect(p.power).toBeGreaterThanOrEqual(full);
+    s.send({ p: 0, c: 'prep', k: 'shrine' }); run(s, BUILDS.shrine.time + 1); expect(p.ready).toBe('shrine'); const now = p.power; s.send({ p: 0, c: 'unprep' }); run(s, 1); expect(p.ready).toBeNull(); expect(p.power).toBeGreaterThanOrEqual(now + BUILDS.shrine.cost); const after = p.power; s.send({ p: 0, c: 'unprep' }); s.step(); expect(p.power - after).toBeLessThan(5);
+  });
+});
