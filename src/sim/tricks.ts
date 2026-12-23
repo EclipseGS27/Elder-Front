@@ -1,5 +1,6 @@
 // One trick per kind of unit. use() returns false when it cannot be done there; ai() finds a good moment for the bots.
-import { UNITS, type UnitType } from './data';
+import { UNITS, type UnitType, RULES } from './data';
+import { cellOf } from './ways';
 import { T, dist, type Ent, type Sim, type Unit } from './sim';
 
 export type Aim = 'self' | 'enemy' | 'friend' | 'point';
@@ -58,7 +59,12 @@ export const PRIEST: Record<string, Trick> = {
   YS: { name: 'Raise', about: 'Turns up to 4 corpses nearby into Undead.', icon: 'ScreamingDead', aim: 'self', range: 0, cd: secs(12),
     use: (s, u) => { let n = 0; for (let i = s.corpses.length - 1; i >= 0 && n < 4; i--) { const c = s.corpses[i]; if (dist(c, u) < 9 && s.raise(u.o, c.x, c.y)) { s.corpses.splice(i, 1); n++; } } if (s.has(u.o, 'Zingaya')) { const v = s.foes(u.o, u.x, u.y, 9, (v) => v.t === 'Acolyte')[0]; if (v) { s.kill(v, u.o, null, true); s.raise(u.o, v.x, v.y); n++; } } return n > 0; }, ai: (s, u) => (s.corpses.filter((c) => dist(c, u) < 9).length >= 2 ? { x: u.x, y: u.y } : null) },
 };
+/** Crawling Chaos cultists do not become Deep Ones. */
+export const SINK: Trick = { name: 'Plant a cell', about: `Pay ${RULES.cellCost} Power and give this Acolyte up. It hides beside an enemy Gate for good, steals ${RULES.cellSteal} Power a second and keeps watch. One fits at each Gate, and you can keep ${RULES.cellMost}. Only an Eye can find it.`, icon: 'CursedSlumber', aim: 'enemy', range: 300, cd: secs(1),
+  use: (s, u, _x, _y, t) => { if (t?.e !== 'g' || t.o < 0 || s.ally(t.o, u.o) || s.players[u.o].power < 50 || cellOf(s, t)) return false; u.q = []; s.give(u, { k: 'cell', id: t.id }); return true; }, ai: () => null };
+const DEVOLVE = TRICKS.Acolyte!;
+TRICKS.Acolyte = { ...DEVOLVE, book: undefined, use: (s, u, x, y, t) => (s.players[u.o]?.f === 'CC' ? SINK.use(s, u, x, y, t) : s.players[u.o]?.f === 'GC' && s.has(u.o, 'Devolve') && DEVOLVE.use(s, u, x, y, t)) };
 /** High Priest entry that forwards to the owner's faction. */
 const priest = (s: Sim, u: Unit) => PRIEST[s.players[u.o].f];
 TRICKS.HighPriest = { name: 'Prayer', about: '', icon: 'cult', aim: 'point', range: 12, cd: (s, u) => priest(s, u).cd(s, u), use: (s, u, x, y, t) => priest(s, u).use(s, u, x, y, t), ai: (s, u) => (u.o < 0 ? null : priest(s, u).ai(s, u)) };
-export const trickOf = (t: UnitType, f: string): Trick | undefined => (t === 'HighPriest' ? PRIEST[f] : t === 'Acolyte' && f !== 'GC' ? undefined : TRICKS[t]);
+export const trickOf = (t: UnitType, f: string): Trick | undefined => (t === 'HighPriest' ? PRIEST[f] : t === 'Acolyte' ? (f === 'CC' ? SINK : f === 'GC' ? DEVOLVE : undefined) : TRICKS[t]);

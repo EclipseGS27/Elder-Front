@@ -18,11 +18,23 @@ Every push to `main` publishes the game to https://eclipsegs27.github.io/Elder-F
 - Computer players at three levels.
 - Not in it yet: online play, Graphics levels, saved matches.
 
+## How the factions differ
+- **Great Cthulhu**: the tide rises every two minutes and doubles what its Gates pay. Creatures gather unseen below, then surface together. Its Heart must go deeper before it can raise Pits and Altars.
+- **Crawling Chaos**: buildings are carried out by pilgrims and unfold where they stand. Acolytes dig hidden cells into enemy Gates and steal their Power. A High Priest can rob an enemy Reliquary.
+- **Black Goat**: Gates grow richer the longer they are held. Dens age, and every Den hatches the same brood at once. Its god costs two Acolytes.
+- **Yellow Sign**: paid for every death it watches, and never heals. Three Acts replace building levels. The King must stand by a Gate for the rite.
+
+Omens grow stronger with the Spellbooks of their line, and once more when the god wakes.
+
+## Keys
+WASD or the screen edge moves the camera. F attack-move, J stop, H hold, Q trick, Y power, E hide or walk, U upgrade, T surface, R awaken, G Spellbooks, 0 whole army, F1 to F3 Omens. The full list is in the game under How to play.
+
 ## Layout
 | Where | What |
 |---|---|
 | `src/sim/data.ts` | Every number: creatures, buildings, Spellbooks, Omens, rules. Tune here. |
 | `src/sim/sim.ts` | The whole match, 20 steps a second. Takes commands, gives events. |
+| `src/sim/ways.ts` | What makes each faction play differently: tide, reserve, cells, pilgrims, ripening, applause, Acts |
 | `src/sim/tricks.ts`, `omens.ts` | Creature abilities and map powers |
 | `src/sim/bot.ts` | Computer players. They send the same commands a person does. |
 | `src/sim/map.ts`, `path.ts` | Maps and finding the way |
@@ -52,7 +64,7 @@ To add one made elsewhere, save it as `<faction>-<kind>.glb` and run step 3 on i
 Kinds: heart, shrine, den, pit, reliquary, signature, altar, ward, eye.
 
 ## Checks
-`npm run typecheck`, `npm test`, `npm run build`. `npm run balance` plays bot matches and prints who wins.
+`npm run typecheck`, `npm test`, `npm run build`. `npm run balance` plays bot matches and prints one line for each. `npm run balance -- 2 20` plays 2 duels for each side of every pair and 20 four-player matches; add `0/4` to `3/4` to split it over four windows.
 
 ## Credits
 - Music: "Incantation" by [Scott Buckley](https://www.scottbuckley.com.au), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

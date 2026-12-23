@@ -1,4 +1,4 @@
-// Sound: Epidemic Sound effects in client/public/sfx (see tools/sfx.md). Missing files are skipped silently.
+// Sound: recorded effects in client/public/sfx (see tools/sfx.md). Missing files are skipped silently.
 export type Sfx =
   | 'click' | 'select' | 'error' | 'dice' | 'kill' | 'pain' | 'roar' | 'summon' | 'gate' | 'move'
   | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit'

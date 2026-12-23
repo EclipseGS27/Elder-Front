@@ -1,4 +1,4 @@
-# Sound effects (Epidemic Sound, via Higgsfield)
+# Sound effects (Epidemic Sound via Higgsfield, and Freesound CC0)
 
 Use recorded Foley only. Never add AI-generated or synthesized effects. Document each recording and its source here.
 
@@ -20,7 +20,7 @@ Trim each to the moment (ffmpeg `-ss/-t`, short fades) and keep one-shots under 
 | summon | c5bd2b33-025b-44ad-ab1b-21d41a310f10 | Ghoul Beast Spawn, Manifest | 0-2.5 s |
 | recruit | 6d78213c-aca5-40ff-8b40-695a639274ea | Whisper, Ghostly, Haunted Ship 02 | 0-1.5 s |
 | gate | b85c5daf-90f3-4c4a-9970-412737f239b4 | Magical Portal Open 01 | 0-3 s |
-| move | d41aefbc-6feb-495c-9fbf-f0607df8e648 | Marching, Small Group, Armor | 0-1.5 s |
+| move | Freesound [551921](https://freesound.org/people/Joao_Janz/sounds/551921/) by Joao_Janz, CC0 | Tiny Soft Lay Down Wood Table 12 | 0.33-0.57 s, softened above 2.6 kHz |
 | doom | 8466b766-60b6-4f8b-8725-1f7aff917d34 | Grandfather Clock Chime, Church, Dark | 0-4 s |
 | ritual | e0fd93e5-808e-4e65-bb81-fcb5c9931a54 | Stinger, Dark Cinematic Choir, Drum Roll 01 | full |
 | book | f138f23f-9c86-4748-b820-35d9b10b0a32 | Paper, Handle, Sliding Hand Across, Gentle Movement, Close | 0.02-0.87 s, long fade, highs softened, kept quiet |
