@@ -1,14 +1,15 @@
 // Draws the match: every creature, building and effect, a little behind the rules so that movement is smooth between steps.
+import type { Level as Look } from './quality';
 import { hudScale } from './hud';
 import * as THREE from 'three';
-import { BODY, BUILDS, FACTIONS, FINISH, OMENS, ROSTER, RULES, UNITS, modelOf,  type BuildKind, type Faction, type UnitType } from '../src/sim/data';
+import { BODY, BUILDS, FACTIONS, FINISH, OMENS, ROSTER, RULES, UNITS, modelOf,  type BuildKind, type Faction, type UnitType, EYE, RELIQUARY } from '../src/sim/data';
 import { LORE } from '../src/sim/lore';
 import { T, type Build, type Ent, type Ev, type Gate, type Sim, type Unit } from '../src/sim/sim';
-import { buildingMesh, gateDress, gateHole, gateMesh, glowOf, light as burn, walkingLeg } from './builds';
+import { buildingMesh, kindle, raised, gateDress, gateHole, gateMesh, glowOf, light as burn, walkingLeg } from './builds';
 import { pray, PEAK, type Work } from './chant';
 import { Chart, FAR, far, gateMark, houseMark, unitMark } from './table';
 import { Grip, LEFT, lay, type Hold } from './finish';
-import { flank, growth, wears } from './gear';
+import { barricades, flank, rampart, growth, wears } from './gear';
 import { Creature, preload, withModel, writhe } from './creature';
 import { Ground, PEEKS, U } from './ground';
 import { SUN, skyLight } from './env';
@@ -21,8 +22,8 @@ import { duck, play, sting, type Sfx } from './audio';
 interface Fig { u: Unit; root: THREE.Group; m?: Creature; px: number; py: number; x: number; y: number; ang: number; lift: number; dying: number; rise: number; tall: number; strike?: Strike; rate: number; bank: number; hold?: Hold; /** When the leap it is in began. */ hop?: number; arts: number; /** The work its body shows, how far into it, its place in the ring, the round it is on, and how far its knees have lowered it. */ work?: Work; toil?: number; seat?: number; beat?: number; sunk?: number }
 /** Creatures of one kind and owner standing close together, seen from far above. */
 export interface Clump { t: UnitType; o: number; x: number; y: number; r: number; ids: number[]; hp: number; max: number; run: number }
-interface House { b: Build; root: THREE.Group; body: THREE.Group; legs?: THREE.Group[]; px: number; py: number; x: number; y: number; fall: number; lift: number; stamp: number; heat?: number; grown?: boolean }
-interface Door { g: Gate; root: THREE.Group; stones: THREE.Group; dress?: THREE.Object3D; light: THREE.Mesh; o: number; grown?: THREE.Group }
+interface House { b: Build; root: THREE.Group; body: THREE.Group; legs?: THREE.Group[]; px: number; py: number; x: number; y: number; fall: number; lift: number; stamp: number; heat?: number; grown?: boolean; /** The Reliquary beside a Heart, and how many secrets it burns with. */ relic?: THREE.Group; lore?: number }
+interface Door { g: Gate; root: THREE.Group; stones: THREE.Group; dress?: THREE.Object3D; light: THREE.Mesh; o: number; grown?: THREE.Group; eye?: THREE.Group }
 /** A great Omen on its way down. */
 interface Doom { m: THREE.Mesh; t: number; life: number; x: number; y: number; r: number; c: string }
 /** The colour a giant is dyed over its borrowed body. */
@@ -62,6 +63,7 @@ export class View {
     this.pads = new THREE.Mesh(quad, new THREE.MeshBasicMaterial({ transparent: true, opacity: .3, depthWrite: false })); this.area = new THREE.Mesh(quad, mark(1, '#fff')); for (const m of [this.pads, this.area]) { m.visible = false; m.renderOrder = 43; m.position.y = .08; this.scene.add(m); }
     this.sheet = new Chart(s.map); this.scene.add(this.sheet.mesh); for (const o of [this.pads, this.area, this.sheet.mesh]) o.layers.enable(1); this.lens = new Lens(gl, this.scene, this.camera); const home = s.builds.find((b) => b.o === me); if (home) this.target.set(home.x, 0, home.y);
     for (const g of s.gates) { const root = new THREE.Group(), stones = gateMesh(), light = new THREE.Mesh(new THREE.CircleGeometry(1, 32), mark(3, '#fff')); root.add(stones); light.visible = false; root.add(light); root.position.set(g.x, 0, g.y); root.rotation.y = .5; this.scene.add(root); this.doors.set(g.id, { g, root, stones, light, o: -1 }); if (s.map.sites[g.site]?.rich) root.scale.setScalar(1.28); }
+    this.scene.add(barricades(s.map.bridges, (x, y) => !s.shut(x, y) && s.landAt(x, y) === 0));
   }
   /** The sky goes dark while a god is being woken, and a pillar stands over the Altar for everyone to see. */
   private omens(dt: number) {
@@ -74,8 +76,10 @@ export class View {
     this.dooms = this.dooms.filter((d) => { d.t += dt; const u = (d.m.material as THREE.ShaderMaterial).uniforms, k = d.t / d.life; u.t.value = this.clock * (1 + 3 * k); u.k.value = k; u.a.value = Math.min(1, d.t * 3) * (.8 + .5 * k) * (.75 + .25 * Math.sin(d.t * (6 + 10 * k))); if (Math.random() < dt * 26 * k) { const a = Math.random() * 6.28, q = Math.sqrt(Math.random()) * d.r; this.vfx.sparks(v3(d.x + Math.cos(a) * q, .3, d.y + Math.sin(a) * q), { n: 2, color: d.c, speed: .4, up: 2 + 3 * k, fall: -2, life: 1.1, size: .06 }); } if (d.t < d.life + .25) return true; this.scene.remove(d.m); (d.m.material as THREE.Material).dispose(); return false; });
   }
   /** What a player has learned, on the bodies of everyone who carries it. */
-  private dress(f: Fig) { const p = f.u.o >= 0 ? this.s.players[f.u.o] : null; f.arts = p?.arts.length ?? 0; if (p && f.m && !f.u.copy) for (const a of LORE[p.f]) if (p.arts.includes(a.id) && a.on.includes(f.u.t) && wears(a.id)) f.m.wear(a.id, p.f, FACTIONS[p.f].color); }
+  private dress(f: Fig) { const p = f.u.o >= 0 ? this.s.players[f.u.o] : null; f.arts = p?.arts.length ?? 0; if (p && f.m && !f.u.copy) for (const a of LORE[p.f]) if (p.arts.includes(a.id) && a.on.includes(f.u.t) && wears(a.id, f.u.t)) f.m.wear(a.id, p.f, FACTIONS[p.f].color); }
   private carries(o: number, k: BuildKind | 'gate') { const p = this.s.players[o]; return LORE[p.f].some((a) => a.on.includes(k) && p.arts.includes(a.id)); }
+  /** How much to ask of the graphics card. High is the full look. */
+  quality(q: Look) { const k = this.key.shadow; if (k.mapSize.x !== q.shadow) { k.mapSize.setScalar(q.shadow); k.map?.dispose(); k.map = null; } this.lens.on = q.lens; this.lens.samples(q.samples); this.vfx.lean(q.bits, q.lamps); Creature.loose = q.loose; }
   resize(w: number, h: number) { this.camera.aspect = w / h; const z = hudScale(h); this.camera.setViewOffset(w, h, 156 * z, 40 * z, w, h); this.lens.size(w, h); const m = this.s.map; this.most = Math.max(140, m.h * 1.2 / .611, (m.w * 1.12) / (.611 * (w - 312 * z) / h)); this.want = Math.min(this.want, this.most); }
   /** Turn the wheel over a point of the screen: what lies under the pointer stays there. */
   wheel(delta: number, sx: number, sy: number) { this.want = Math.max(14, Math.min(this.most, this.want * Math.exp(delta * .0018))); const p = this.at(sx, sy); this.hang = p && { x: sx, y: sy, at: p }; }
@@ -173,6 +177,7 @@ export class View {
       const walking = !!b.walk; if (walking && !h.legs) { h.legs = [0, 1, 2, 3].map((i) => { const l = walkingLeg(f, d.size), g = new THREE.Group(); g.add(l); g.rotation.y = Math.PI / 4 + i * Math.PI / 2; l.position.z = d.size * .3; h.root.add(g); return g; }); } h.lift += ((walking ? d.size * .22 : 0) - h.lift) * Math.min(1, dt * 2.5); if (h.lift > .02) { h.body.position.y = h.lift + Math.sin(this.clock * 5) * .12; h.body.rotation.z = Math.sin(this.clock * 2.5) * .025; } else h.body.rotation.z = 0;
       if (h.legs) h.legs.forEach((l, i) => { l.visible = h.lift > .05; l.position.y = h.lift; l.children[0].rotation.x = Math.max(0, Math.sin(this.clock * 5 + (i % 2) * Math.PI)) * -.35; l.rotation.y = Math.PI / 4 + i * Math.PI / 2 + Math.cos(this.clock * 5 + (i % 2) * Math.PI) * .16; });
       if (!h.grown && b.done >= 1 && this.carries(b.o, b.k)) { h.grown = true; h.body.add(growth(f, d.size * .56)); }
+      if (b.k === 'heart') { if (!h.relic) { h.relic = raised(f, 'reliquary'); h.relic.position.set(RELIQUARY.x, 0, RELIQUARY.y); h.body.add(h.relic); } const n = s.players[b.o].arts.length; if (n !== h.lore) { h.lore = n; kindle(h.relic, .15 + .3 * n); } }
       const heat = mine ? b.on ? b.ritual ? 2.6 : b.busy ? 1.5 : .8 : .12 : .8; if (heat !== h.heat) { h.heat = heat; burn(h.body, FACTIONS[f].color, heat); }
       if (b.hp < b.max * .5 && b.done >= 1 && Math.random() < dt * 5) this.vfx.smoke('blast', v3(b.x + (Math.random() - .5) * d.size * .6, d.tall * (.4 + Math.random() * .5), b.y + (Math.random() - .5) * d.size * .6), { size: 1.6, grow: 2.2, life: 1.8, rise: 1.4, color: '#1d1b1a', alpha: .6, heat: b.hp < b.max * .25 ? '#ff6a20' : undefined, power: 1.4 });
       if (b.done < 1 && Math.random() < dt * 5) this.vfx.dust(v3(b.x + (Math.random() - .5) * d.size, 0, b.y + (Math.random() - .5) * d.size), 1, '#4c463f', 2);
@@ -180,7 +185,9 @@ export class View {
     }
     for (const h of this.ruins) { h.fall += dt; h.root.position.y = -h.fall * h.fall * 5; h.root.rotation.z = h.fall * .12; if (h.fall > 1.7) this.scene.remove(h.root); } this.ruins = this.ruins.filter((h) => h.fall <= 1.7);
     for (const d of this.doors.values()) { const g = d.g, known = g.o >= 0 && (s.ally(g.o, this.me) || (g.known & bit) !== 0); const wants = known && g.done >= 1 && this.carries(g.o, 'gate'); if (wants !== !!d.grown) { if (d.grown) d.root.remove(d.grown); d.grown = wants ? flank(s.players[g.o].f) : undefined; if (d.grown) d.root.add(d.grown); }
-      const o = g.o >= 0 && ((g.known & bit) || s.ally(g.o, this.me)) ? g.o : -1; if (o !== d.o) { if (d.dress) d.root.remove(d.dress); d.dress = undefined; d.o = o; if (o >= 0) { const w = gateHole(s.players[o].f); d.light.position.y = w.y; d.light.scale.setScalar(w.r * 1.06); d.root.add(d.dress = gateDress(s.players[o].f)); (d.light.material as THREE.ShaderMaterial).uniforms.c.value.set(FACTIONS[s.players[o].f].color); } } d.light.visible = o >= 0; const m = (d.light.material as THREE.ShaderMaterial).uniforms; m.t.value = this.clock; m.a.value = (g.hidden ? .25 : 1) * (.2 + .8 * g.done) * (this.lit(g.x, g.y) ? 1 : .3); if (d.dress) { d.dress.visible = g.done > .5; const k = d.dress.scale.x, to = o >= 0 && s.players[o].f === 'BG' ? 1 + .14 * ripeness(s, g) : 1; if (Math.abs(k - to) > .001) d.dress.scale.setScalar(k + (to - k) * Math.min(1, dt)); } d.stones.visible = !(d.dress?.visible && d.dress.userData.real); }
+      const o = g.o >= 0 && ((g.known & bit) || s.ally(g.o, this.me)) ? g.o : -1; if (o !== d.o) { if (d.dress) d.root.remove(d.dress); d.dress = undefined; d.o = o; if (o >= 0) { const w = gateHole(s.players[o].f); d.light.position.y = w.y; d.light.scale.setScalar(w.r * 1.06); d.root.add(d.dress = gateDress(s.players[o].f)); (d.light.material as THREE.ShaderMaterial).uniforms.c.value.set(FACTIONS[s.players[o].f].color); } } d.light.visible = o >= 0; const m = (d.light.material as THREE.ShaderMaterial).uniforms; m.t.value = this.clock; m.a.value = (g.hidden ? .25 : 1) * (.2 + .8 * g.done) * (this.lit(g.x, g.y) ? 1 : .3); if (d.dress) { d.dress.visible = g.done > .5; const k = d.dress.scale.x, to = o >= 0 && s.players[o].f === 'BG' ? 1 + .14 * ripeness(s, g) : 1; if (Math.abs(k - to) > .001) d.dress.scale.setScalar(k + (to - k) * Math.min(1, dt)); } d.stones.visible = !(d.dress?.visible && d.dress.userData.real);
+      const eye = o >= 0 && g.done >= 1; if (eye !== !!d.eye || (d.eye && d.eye.userData.o !== o)) { if (d.eye) d.root.remove(d.eye); d.eye = undefined; if (eye) { const f = s.players[o].f, e = raised(f, 'eye'), w = d.eye = new THREE.Group(), k = 1 / d.root.scale.x; e.position.copy(v3(EYE.x, 0, EYE.y).applyAxisAngle(new THREE.Vector3(0, 1, 0), -d.root.rotation.y).multiplyScalar(k)); e.scale.multiplyScalar(k); kindle(e, 1.3); w.add(e, rampart(f, s.map.starts.some((q) => q.site === g.site))); w.userData.o = o; d.root.add(w); } }
+      if (d.eye) { if (d.eye.userData.up === undefined) d.eye.userData.up = s.tick < 40 ? 1 : 0; d.eye.userData.up = Math.min(1, d.eye.userData.up + dt / 1.4); const k = d.eye.userData.up; d.eye.scale.y = Math.max(.01, 1 - (1 - k) * (1 - k)); } }
   }
   private dressing(dt: number) {
     const s = this.s; for (const c of s.circles) { let r = this.rings.get(c.id); if (!r) { r = { id: c.id, g: new THREE.Mesh(quad, mark(0, RIM(c.o, s))) }; r.g.renderOrder = 42; r.g.layers.enable(1); r.g.position.set(c.x, .07, c.y); r.g.scale.setScalar(2.2 + UNITS[c.t].r * 2.4); this.scene.add(r.g); this.rings.set(c.id, r); } r.g.visible = s.sees(this.me, c); const u = (r.g.material as THREE.ShaderMaterial).uniforms; u.t.value = this.clock; u.k.value = c.time ? c.at / c.time : 0; if (r.g.visible && Math.random() < dt * 4) this.vfx.gather(v3(c.x, .6, c.y), RIM(c.o, s), 1.8, .6, 8); }

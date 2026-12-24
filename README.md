@@ -19,7 +19,8 @@ Then open the address it prints. PC with mouse and keyboard.
 - A guided start: the line at the top always gives the next step, the card to click glows, and an arrow points at the place it means.
 - Your side looks after itself: creatures use their tricks at good moments, idle Acolytes go back to work, and chanters hide from danger.
 - Play with friends: 2 to 4 players by link or code, computers in the empty seats, rejoin after a drop.
-- Not in it yet: Graphics levels, saved matches.
+- Graphics levels (Auto, High, Medium, Low) in the menu and the pause screen.
+- Not in it yet: saved matches.
 
 ## How the factions differ
 - **Great Cthulhu**: the tide rises every two minutes and doubles what its Gates pay. Its army gathers unseen below and surfaces together (T).
@@ -92,7 +93,7 @@ Python needs numpy, scipy, numba, opencv-python-headless, scikit-image, trimesh,
 
 To add one made elsewhere, save it as `<faction>-<kind>.glb` and run step 3 on its folder. If it faces the wrong way, set its angle in `TURN` in that script.
 
-Kinds: heart, shrine, den, pit, signature, altar, ward. The reliquary and eye models, Gate post walls and the barricade are made but no longer used, and are not loaded.
+Kinds: heart, shrine, den, pit, signature, altar, ward. Two more rise by themselves: an `eye` behind every Gate that is held, and a `reliquary` beside every Heart, brighter with each secret. Held Gates also get a wall (the tall one at starting Gates), and barricades stand where bridges begin.
 
 ## Checks
 `npm run typecheck`, `npm test`, `npm run build`. `npm run balance` plays bot matches and prints one line for each. `npm run balance -- 2 20` plays 2 duels for each side of every pair and 20 four-player matches; add `0/4` to `3/4` to split it over four windows.

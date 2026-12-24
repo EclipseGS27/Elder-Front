@@ -29,20 +29,20 @@ const U = (name: string, from: BuildKind, cost: number, sup: number, hp: number,
 export const UNITS: Record<UnitType, UnitDef> = {
   Acolyte: U('Acolyte', 'shrine', 25, 1, 60, 4, 3.5, .5, 2, 3, { small: true, worker: true, sight: 11 }, 'Chants at Gates for Power, claims Gates and wakes your god. Protect them.'),
   HighPriest: U('High Priest', 'shrine', 100, 3, 140, 15, 3.2, .55, 2.5, 6, { range: 9, air: true, small: true, period: 1.8 }, 'Fragile support caster. Hits flyers.'),
-  DeepOne: U('Deep One', 'den', 50, 2, 190, 16, 4.5, .6, 2.6, 3, { swim: true, small: true, period: 1.3, wind: .5 }, 'Quick fighter, faster still in water.'),
+  DeepOne: U('Deep One', 'den', 50, 2, 190, 16, 4.5, .8, 2.6, 3, { swim: true, small: true, period: 1.3, wind: .5 }, 'Quick fighter, faster still in water.'),
   Shoggoth: U('Shoggoth', 'pit', 120, 4, 530, 22, 2.8, 1.15, 3.7, 6, { splash: 2, period: 2 }, 'Slow wall of flesh that hits everything near it.'),
   Starspawn: U('Starspawn', 'pit', 200, 6, 650, 38, 3, 1.2, 4.6, 8, { period: 1.9, air: true }, 'Heavy brute that can stun a crowd. Reaches flyers.'),
   Cthulhu: U('Great Cthulhu', 'altar', 600, 12, 4000, 120, 2.6, 2.7, 11, 0, { splash: 4.5, range: 2.5, period: 2.4, wind: .9, god: true, sight: 22, air: true, swim: true }, 'The drowned god.'),
-  Nightgaunt: U('Nightgaunt', 'den', 50, 2, 185, 14, 6, .6, 2.8, 3, { fly: true, air: true, small: true }, 'Flying kidnapper.'),
+  Nightgaunt: U('Nightgaunt', 'den', 50, 2, 185, 14, 6, .85, 2.8, 3, { fly: true, air: true, small: true }, 'Flying kidnapper.'),
   FlyingPolyp: U('Flying Polyp', 'pit', 140, 4, 400, 21, 3.8, 1.05, 3.4, 6, { fly: true, range: 6, splash: 1.6, period: 2, wind: .9 }, 'Floating horror that throws wind and can vanish.'),
   HuntingHorror: U('Hunting Horror', 'pit', 190, 6, 520, 36, 7.5, 1.1, 4.2, 8, { fly: true, air: true, period: 1.7 }, 'The fastest hunter in the sky.'),
   Nyarlathotep: U('Nyarlathotep', 'altar', 600, 12, 2400, 130, 4.2, 2.3, 10, 0, { splash: 3.5, range: 2.5, period: 2.4, wind: 1, god: true, sight: 22, air: true }, 'Gains 4% health and damage for every secret you and your wisest rival know.'),
-  Ghoul: U('Ghoul', 'den', 40, 1, 90, 9, 5, .5, 2.4, 2.5, { small: true, period: 1.2, wind: .45 }, 'Cheap, fast scavenger.'),
-  Fungi: U('Fungi from Yuggoth', 'den', 115, 3, 160, 12, 5, .75, 3, 4, { fly: true, air: true, range: 7, period: 1.6 }, 'Flying shooter from another world.'),
-  DarkYoung: U('Dark Young', 'pit', 180, 6, 560, 28, 2.9, 1.15, 4.3, 7, { splash: 2.2, period: 2 }, 'Walking tree that can plant itself and hold the line.'),
+  Ghoul: U('Ghoul', 'den', 40, 1, 80, 8, 5, .75, 2.4, 2.5, { small: true, period: 1.2, wind: .45 }, 'Cheap, fast scavenger.'),
+  Fungi: U('Fungi from Yuggoth', 'den', 115, 3, 160, 12, 5, .95, 3, 4, { fly: true, air: true, range: 7, period: 1.6 }, 'Flying shooter from another world.'),
+  DarkYoung: U('Dark Young', 'pit', 180, 6, 500, 26, 2.9, 1.15, 4.3, 7, { splash: 2.2, period: 2 }, 'Walking tree that can plant itself and hold the line.'),
   ShubNiggurath: U('Shub-Niggurath', 'altar', 600, 12, 5000, 105, 2.4, 2.8, 10.5, 0, { splash: 5, range: 2.5, period: 2.6, wind: 1.3, god: true, sight: 22, air: true }, 'Mother of a thousand young.'),
-  Undead: U('Undead', 'den', 25, 1, 155, 12, 3, .5, 2.3, 2, { small: true, period: 1.4 }, 'Slow, cheap and never alone.'),
-  Byakhee: U('Byakhee', 'pit', 85, 3, 260, 28, 7, .75, 3.1, 4, { fly: true, air: true, period: 1.5, wind: .8 }, 'Winged raider that can carry the dead.'),
+  Undead: U('Undead', 'den', 25, 1, 155, 12, 3, .75, 2.3, 2, { small: true, period: 1.4 }, 'Slow, cheap and never alone.'),
+  Byakhee: U('Byakhee', 'pit', 85, 3, 260, 28, 7, .95, 3.1, 4, { fly: true, air: true, period: 1.5, wind: .8 }, 'Winged raider that can carry the dead.'),
   KingInYellow: U('The King in Yellow', 'signature', 250, 8, 1100, 38, 3.4, .95, 5.2, 14, { air: true, range: 5, period: 2, wind: 1 }, 'Your herald. One at a time. Spoils the land itself.'),
   Hastur: U('Hastur', 'altar', 600, 12, 3200, 140, 2.8, 2.4, 10.5, 0, { splash: 4, range: 2.5, period: 2.4, wind: 1, god: true, sight: 22, air: true }, 'He Who Is Not to Be Named. Hits harder for every three deaths you have watched.'),
   Dagon: U('Father Dagon', 'pit', 500, 10, 2100, 72, 2.7, 1.9, 7.6, 22, { splash: 3, range: 1.6, period: 2.2, wind: .85, giant: true, swim: true, air: true, sight: 18 }, 'The sea walks with him. The ground round him is water, and your army below can surface beside him.'),
@@ -87,6 +87,8 @@ export const BUILDS: Record<BuildKind, BuildDef> = {
   altar: { name: 'Altar', cost: 300, hp: 1300, size: 8, tall: 6, time: 30, needs: 'pit', sight: 14, about: 'Where your god is woken.' },
   ward: { name: 'Ward stone', cost: 75, hp: 450, size: 2, tall: 5, time: 10, needs: 'shrine', guard: true, sight: 22, about: 'Guards a place. Shoots walkers and flyers, and sees whatever is hiding.' },
 };
+/** What rises by itself, with nothing to click: the Reliquary beside a Heart, and an Eye behind every Gate that is held. How far off, and how many cells. */
+export const RELIQUARY = { x: -7, y: 0, size: 4 }, EYE = { x: -4, y: -2, size: 2 };
 export const BUILD_IDS = Object.keys(BUILDS) as BuildKind[];
 export const SIGNATURE: Record<Faction, { name: string; about: string }> = {
   GC: { name: 'Tide Cave', about: 'Your army can surface here at any time. Two caves are joined: right-click one with an army to come out of the other.' },
@@ -96,14 +98,14 @@ export const SIGNATURE: Record<Faction, { name: string; about: string }> = {
 };
 export const buildName = (k: BuildKind, f: Faction) => (k === 'signature' ? SIGNATURE[f].name : BUILDS[k].name);
 export const buildAbout = (k: BuildKind, f: Faction) => (k === 'signature' ? SIGNATURE[f].about : BUILDS[k].about);
-export const buildCost = (k: BuildKind, f: Faction) => (f === 'GC' && k === 'ward' ? 110 : Math.round(BUILDS[k].cost * (f === 'BG' ? .95 : 1)));
+export const buildCost = (k: BuildKind, f: Faction) => (f === 'GC' && k === 'ward' ? 110 : BUILDS[k].cost);
 
 export const RULES = {
   tick: 20, startPower: 760, chanters: 4, gateCost: 150, gateTime: 20, gateHp: 1000, gateSight: 18, captureTime: 15, captureBy: 1, captive: 40,
   stain: 30, stainGrow: .5, stainDie: 1.5, heartStain: 18, supBase: 40, supGate: 15, supMax: 120, /** Bots stop at this many buildings for each Gate. */ feeds: 6,
   /** What the Heart gives each second to a side that holds no Gate, so nobody sits with nothing to do. */ heartPay: 1.5,
   ritualBy: 4, /** Seconds the Awakening takes, and the Doom a woken god brings. */ riteTime: 90, godDoom: 10, doomGoal: 120, doomEvery: 6, banish: 60, circleHp: 60, circleClear: 8, corpse: 40,
-  /** What a Gate with four chanters pays each second. */ gatePay: 3.2, tideLow: 2.8, tidePay: 5.6, ripeFrom: 2.8, ripeBy: .3, ripeTo: 4.6,
+  /** What a Gate with four chanters pays each second. */ gatePay: 3.2, tideLow: 3, tidePay: 6, ripeFrom: 2.8, ripeBy: .25, ripeTo: 4.2,
   tideEvery: 120, tideHigh: 30, shallows: 10, waterHeal: .02, waterHaste: 1.25,
   cellCost: 50, cellMost: 3, cellSteal: 1, applause: .35, applauseR: 20, darkHeal: .03, darkR: 14,
   /** How much of every blow a fighting creature feels. Cultists feel all of it, so raids stay deadly. Wards and Omens hit at full strength. The one dial for how long fights last. */ hurt: .3, /** The same for blows on buildings and Gates. */ brick: .6,

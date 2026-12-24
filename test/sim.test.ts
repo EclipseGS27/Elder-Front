@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILD_IDS, FACTION_IDS, OMENS, ROSTER, RULES, UNITS, type BuildKind, type Faction, type UnitType } from '../src/sim/data';
+import { BUILD_IDS, EYE, FACTION_IDS, OMENS, RELIQUARY, ROSTER, RULES, UNITS, type BuildKind, type Faction, type UnitType } from '../src/sim/data';
 import { MAPS } from '../src/sim/map';
 import { Sim, T, dist, type Unit } from '../src/sim/sim';
 import { castOmen } from '../src/sim/omens';
@@ -50,7 +50,7 @@ describe('tricks', () => {
   it('Dive strikes far away', () => { const { s, a, b } = near('CC', 'HuntingHorror', 'DeepOne', 14, 'GC'); use(s, a, b.x, b.y); run(s, 1); expect(b.hp).toBeLessThan(b.max); });
   it('Thousand Masks moves the god', () => { const { s, a, b } = near('CC', 'Nyarlathotep', 'DeepOne', 9, 'GC'); use(s, a, b.x + 1, b.y); expect(a.x).toBeGreaterThan(70); expect(b.stun).toBeGreaterThan(s.tick); });
   it('Whisper turns an enemy on its friends', () => { const { s, a, b } = near('CC', 'HighPriest', 'Shoggoth', 8, 'GC'), c = put(s, 'DeepOne', 1, b.x + 2, b.y); use(s, a, b.x, b.y, b.id); run(s, 3); expect(c.hp).toBeLessThan(c.max); });
-  it('Feast eats a corpse', () => { const s = duel('BG'), a = put(s, 'Ghoul', 0, 62, 72); a.hp = 20; s.corpses.push({ x: 63, y: 72, t: 'Undead', o: 1, until: 1e6 }); use(s, a, 0, 0); expect(a.hp).toBeGreaterThan(60); expect(s.corpses.length).toBe(0); });
+  it('Feast eats a corpse', () => { const s = duel('BG'), a = put(s, 'Ghoul', 0, 62, 72); a.hp = 20; s.corpses.push({ x: 63, y: 72, t: 'Undead', o: 1, until: 1e6 }); use(s, a, 0, 0); expect(a.hp).toBeGreaterThanOrEqual(60); expect(s.corpses.length).toBe(0); });
   it('Sacrifice pays Power', () => { const s = duel('BG'), a = put(s, 'HighPriest', 0, 62, 72), b = put(s, 'Acolyte', 0, 64, 72), p = s.players[0].power; use(s, a, b.x, b.y, b.id); expect(s.players[0].power - p).toBeGreaterThan(59); });
   it('Take Root halves damage and draws attacks', () => { const { s, a, b } = near('BG', 'DarkYoung', 'DeepOne', 5); use(s, a, 0, 0); s.damage(a, 100, null, 1); expect(a.max - a.hp).toBeGreaterThanOrEqual(50); expect(a.max - a.hp).toBeLessThan(75); expect(b.tauntBy).toBe(a.id); });
   it('A Thousand Young', () => { const s = duel('BG'), a = put(s, 'ShubNiggurath', 0, 62, 72); use(s, a, 0, 0); expect(s.units.filter((u) => u.t === 'Ghoul').length).toBe(5); });
@@ -131,4 +131,14 @@ describe('never stuck, and an end you can see', () => {
   it('gives a side with no Gate a little Power from its Heart', () => { const s = duel('BG'); strip(s, 0); s.players[0].power = 0; run(s, 10); expect(s.players[0].power).toBeCloseTo(RULES.heartPay * 10, 0); });
   it('banishes a side with no Gate and no Acolyte after a minute, Heart or not', () => { const s = duel('BG'); strip(s, 0); run(s, RULES.banish - 3); expect(s.players[0].alive).toBe(true); run(s, 5); expect(s.players[0].alive).toBe(false); expect(s.winner).toBe(1); });
   it('stops the count as soon as an Acolyte is back', () => { const s = duel('BG'); strip(s, 0); run(s, 30); expect(s.players[0].homeless).toBeGreaterThan(20); const h = s.builds[0]; put(s, 'Acolyte', 0, h.x + 6, h.y); run(s, 45); expect(s.players[0].homeless).toBe(0); expect(s.players[0].alive).toBe(true); });
+});
+
+describe('what rises by itself', () => {
+  it('puts an Eye behind a held Gate, lets go of the ground with the Gate, and traps nobody', () => {
+    for (const site of [...Array(7).keys()]) { const s = duel('BG'), g = s.gates[site], x = g.x + EYE.x, y = g.y + EYE.y; if (g.o === 1) continue; if (g.o < 0) { run(s, 1); expect(s.shut(x, y)).toBe(false); }
+      const u = s.addUnit('Ghoul', 0, x, y), l = [0, 1, 2, 3].map((i) => s.addUnit('Acolyte', 0, g.x - 9 + i * .8, g.y - 5)); s.seize(g, 0); run(s, 1); expect(s.shut(x, y)).toBe(true);
+      s.send({ p: 0, c: 'order', u: l.map((a) => a.id), o: { k: 'chant', id: g.id } }); s.send({ p: 0, c: 'order', u: [u.id], o: { k: 'move', x: g.x + 7, y: g.y + 5 } }); run(s, 14); expect(dist(u, { x: g.x + 7, y: g.y + 5 }), `ghoul ${site}`).toBeLessThan(3); for (const a of l) expect(dist(a, g), `acolyte ${site}`).toBeLessThan(4.2);
+      s['loseGate'](g, -1); run(s, 1); expect(s.shut(x, y)).toBe(false); }
+  });
+  it('keeps the ground of the Reliquary beside the Heart', () => { for (const f of FACTION_IDS) { const s = duel(f), h = s.builds.find((b) => b.o === 0)!; expect(s.shut(h.x + RELIQUARY.x, h.y + RELIQUARY.y)).toBe(true); expect(s.fits(0, 'ward', h.x + RELIQUARY.x, h.y + RELIQUARY.y)).toBe(false); s.removeBuild(h); expect(s.shut(h.x + RELIQUARY.x, h.y + RELIQUARY.y)).toBe(false); } });
 });

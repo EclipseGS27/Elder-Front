@@ -37,8 +37,10 @@ const clock = { value: 0 };
 /** Advance the shared writhing of every tentacle and hanging cloth. */
 export const writhe = (t: number) => { clock.value = t; };
 interface Skin { fury: { value: number }; reveal: { value: number }; flash: { value: number }; gone: { value: number }; ember: { value: THREE.Color }; lagTexture?: { value: THREE.DataTexture }; lagOn: { value: number }; /** Another colour over the whole body, and glowing veins; the last number is how much. */ dye: { value: THREE.Vector4 }; vein: { value: THREE.Vector4 } }
-function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin) {
-  const m = src.clone() as THREE.MeshStandardMaterial, tint = new THREE.Color(color), lag = !!skin.lagTexture;
+/** A few skins were painted far lighter than the rest and glared under the sun: how much of each colour to keep. */
+const DIM: Record<string, [number, number, number]> = { Fungi: [.5, .3, .36], FlyingPolyp: [.5, .54, .62], 'YS-Acolyte': [.62, .55, .42], 'YS-HighPriest': [.75, .7, .6], KingInYellow: [.85, .8, .7] };
+function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin, name = '') {
+  const m = src.clone() as THREE.MeshStandardMaterial; if (DIM[name]) m.color.setRGB(...DIM[name]); const tint = new THREE.Color(color), lag = !!skin.lagTexture;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { rimTint: { value: tint }, grain: { value: noise() }, swayTime: clock }, skin);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSpot, vRest;').replace('#include <project_vertex>', '#include <project_vertex>\n vRest = position; vSpot = (modelMatrix * vec4(transformed, 1.)).xyz;');
@@ -53,9 +55,14 @@ function rimLit(src: THREE.Material, color: string, sway: boolean, skin: Skin) {
       .replace('#include <skinning_vertex>', `vec4 loose = bindMatrix*vec4(transformed, 1.);
         #include <skinning_vertex>
         if (_soft*lagOn > .01) { vec4 l = lagBone(skinIndex.x)*loose*skinWeight.x + lagBone(skinIndex.y)*loose*skinWeight.y + lagBone(skinIndex.z)*loose*skinWeight.z + lagBone(skinIndex.w)*loose*skinWeight.w; vec3 pull = ((bindMatrixInverse*l).xyz - transformed)*_soft*lagOn*.75; transformed += pull*min(1., .085/max(length(pull), 1e-5)); }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint, ember; uniform float reveal, flash, gone, fury; uniform sampler2D grain; uniform vec4 dye, vein; uniform highp float swayTime; varying vec3 vSpot, vRest;').replace('#include <color_fragment>', '#include <color_fragment>\n if (dye.a > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, dye.rgb*pow(dot(diffuseColor.rgb, vec3(.3, .6, .1)), 1.15)*1.9, dye.a);')
-      .replace('#include <opaque_fragment>', `float rimK = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 4.);
-        outgoingLight = outgoingLight * 1.15 + (rimTint * .8 + .06) * rimK * (.42 + .5 * fury);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint, ember; uniform float reveal, flash, gone, fury; uniform sampler2D grain; uniform vec4 dye, vein; uniform highp float swayTime; varying vec3 vSpot, vRest;').replace('#include <color_fragment>', '#include <color_fragment>\n if (dye.a > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, dye.rgb*min(1.5, pow(dot(diffuseColor.rgb, vec3(.3, .6, .1)), 1.1)*6.), dye.a);')
+      .replace('#include <opaque_fragment>', `#ifdef USE_NORMALMAP_TANGENTSPACE
+        vec3 rn = nonPerturbedNormal;
+        #else
+        vec3 rn = normal;
+        #endif
+        float rimK = pow(1. - clamp(dot(normalize(rn), normalize(vViewPosition)), 0., 1.), 3.5);
+        outgoingLight = outgoingLight * 1.15 + (rimTint * .8 + .06) * rimK * (.3 + .5 * fury);
         if (vein.a > 0.) { float a = texture2D(grain, vRest.xy*.8 + vRest.zz*.4).r*.6 + texture2D(grain, vRest.zy*1.9 + vRest.xx*.7).g*.4, b = abs(a - .5); outgoingLight += vein.rgb*vein.a*(smoothstep(.022, 0., b)*2.2 + smoothstep(.11, 0., b)*.28)*(.65 + .35*sin(swayTime*2.2 - vRest.y*8.)); }
         if (reveal < 900.) { // a god taking shape: burning threads run up the cloth as it knits together
           float grain_ = .5 + .25 * sin(vSpot.x * 23. + vSpot.y * 9.) * sin(vSpot.z * 19. - vSpot.y * 13.) + .25 * sin(vSpot.x * 57. - vSpot.z * 41. + vSpot.y * 31.), left = reveal - vSpot.y - .7 * grain_;
@@ -98,7 +105,7 @@ export class Creature {
       if ((o as THREE.Bone).isBone) this.bones.set(o.name, o);
       const m = o as THREE.SkinnedMesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {};
       const skin = { ...this.skin }; if (m.isSkinnedMesh && m.geometry.attributes._soft && !still) { const d = new Drag(m.skeleton); this.drags.push(d); skin.lagTexture = { value: d.texture }; }
-      m.material = rimLit(m.material as THREE.Material, color, !!m.geometry.attributes._sway, skin);
+      m.material = rimLit(m.material as THREE.Material, color, !!m.geometry.attributes._sway, skin, this.a.name);
     });
     const root = this.root; root.updateMatrixWorld = (force) => { if (!this.rest || force) THREE.Object3D.prototype.updateMatrixWorld.call(root, force); };
     this.mixer = new THREE.AnimationMixer(this.root);

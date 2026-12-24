@@ -85,22 +85,25 @@ const cache = new Map<string, THREE.Group>(), models = new Map<string, Real>();
 const make = (key: string, color: string, f: (k: Kit) => void) => { let g = cache.get(key); if (!g) { const k = new Kit(); f(k); g = new THREE.Group(); const m = new THREE.Mesh(mergeGeometries(k.matte), matte); m.castShadow = m.receiveShadow = true; g.add(m); if (k.glow.length) { const l = new THREE.Mesh(mergeGeometries(k.glow), glowOf(color)); l.name = 'glow'; g.add(l); } cache.set(key, g); } return g.clone(); };
 /** Each finished model by file name, with one material per brightness of its painted light. */
 type Real = { body: THREE.Group; mat: THREE.MeshStandardMaterial; lit: Map<number, THREE.Material>; hole?: { y: number; r: number } };
-const GATE_WIDE = 6.8;
+const GATE_WIDE = 6.8, RAISED: Record<string, { tall: number; size: number }> = { eye: { tall: 6.4, size: 1.9 }, reliquary: { tall: 7.4, size: 3.4 } };
 function shade(r: Real, k: number) { let m = r.lit.get(k); if (!m) { const c = r.mat.clone(); c.emissiveIntensity = k; m = fogged(c, seeThrough, 'see'); r.lit.set(k, m); } return m; }
 /** Where the opening of a Gate is, so its light can fill it. */
 function opening(g: THREE.Object3D, tall: number) { const ray = new THREE.Raycaster(), hit = (x: number, y: number) => { ray.set(new THREE.Vector3(x, y, -20), new THREE.Vector3(0, 0, 1)); return ray.intersectObject(g, true).length > 0; }; g.updateMatrixWorld(true); let hi = 0, lo = 0; for (let y = tall; y > 0; y -= .05) { const h = hit(0, y); if (!hi && !h && y < tall * .9) hi = y; else if (hi && h) { lo = y; break; } } return { y: (hi + lo) / 2, r: (hi - lo) / 2 }; }
 export async function loadBuildings() {
   await blobs;
   const list: string[] = await fetch('./models/buildings/list.json').then((r) => (r.ok ? r.json() : [])).catch(() => []);
-  await Promise.all(list.filter((n) => n.startsWith('GATE') || n.split('-')[1] in BUILDS).map(async (n) => { try {
-    const g = (await GLTF.loadAsync(`./models/buildings/${n}.glb`)).scene, [f, k] = n.split('-'), gate = f === 'GATE', z = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()), wide = Math.max(z.x, z.z), d = BUILDS[k as BuildKind], s = gate ? GATE_WIDE / wide : Math.min(d.tall / z.y, (d.size + 1.3) / wide);
+  await Promise.all(list.filter((n) => n.startsWith('GATE') || n.split('-')[1] in BUILDS || n.split('-')[1] in RAISED).map(async (n) => { try {
+    const g = (await GLTF.loadAsync(`./models/buildings/${n}.glb`)).scene, [f, k] = n.split('-'), gate = f === 'GATE', z = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()), wide = Math.max(z.x, z.z), d = BUILDS[k as BuildKind] ?? RAISED[k], s = gate ? GATE_WIDE / wide : Math.min(d.tall / z.y, (d.size + 1.3) / wide);
     g.scale.setScalar(s); const body = new THREE.Group(); body.add(g); const r: Real = { body, mat: undefined!, lit: new Map() }; body.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = m.receiveShadow = true; r.mat = m.material as THREE.MeshStandardMaterial; r.mat.metalness = gate ? 0 : .3; r.mat.normalScale.setScalar(.7); r.mat.color.setScalar(gate ? .85 : 1.3); for (const t of [r.mat.map, r.mat.normalMap]) if (t) t.anisotropy = 4; m.material = shade(r, .8); } });
     if (gate) r.hole = opening(body, z.y * s); body.userData.real = n; models.set(n, r);
   } catch { console.warn(`Building ${n} did not load, keeping the stand-in`); } }));
 }
 export const buildingMesh = (f: Faction, k: BuildKind): THREE.Group => models.get(`${f}-${k}`)?.body.clone() ?? make(`${f}-${k}`, FACTIONS[f].color, R[f][k]);
+/** What rises by itself: an Eye at a Gate, a Reliquary beside a Heart. */
+export const raised = (f: Faction, k: 'eye' | 'reliquary'): THREE.Group => { const g = models.get(`${f}-${k}`)?.body.clone() ?? new THREE.Group(); g.traverse((o) => { o.userData.own = true; }); return g; };
+export function kindle(g: THREE.Object3D, k: number) { const r = models.get(g.userData.real); if (r) { const m = shade(r, Math.round(k * 10) / 10); g.traverse((o) => { const b = o as THREE.Mesh; if (b.isMesh) b.material = m; }); } }
 /** Set how brightly a building's light burns. */
-export function light(body: THREE.Object3D, color: string, k: number) { const r = models.get(body.userData.real); if (r) { const m = shade(r, k * 1.6); body.traverse((o) => { const b = o as THREE.InstancedMesh; if (b.isMesh && !b.isInstancedMesh) b.material = m; /* Lore growths keep their own. */ }); return; } const g = body.getObjectByName('glow') as THREE.Mesh | undefined; if (g) g.material = glowOf(color, k); }
+export function light(body: THREE.Object3D, color: string, k: number) { const r = models.get(body.userData.real); if (r) { const m = shade(r, k * 1.6); body.traverse((o) => { const b = o as THREE.InstancedMesh; if (b.isMesh && !b.isInstancedMesh && !b.userData.own) b.material = m; /* Lore growths keep their own. */ }); return; } const g = body.getObjectByName('glow') as THREE.Mesh | undefined; if (g) g.material = glowOf(color, k); }
 /** The opening the Gate's light fills: its middle height and its radius. */
 export const gateHole = (f?: Faction) => (f && models.get(`GATE-${f}`)?.hole) || models.get('GATE-plain')?.hole || { y: 2.95, r: 1.62 };
 /** The Gate's stones; the light inside is added by the view in its owner's colour. */

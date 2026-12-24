@@ -48,11 +48,12 @@ export function think(s: Sim, p: number) {
   if (me.offer.length) s.send({ p, c: 'learn', id: me.offer[Math.floor(s.rnd() * me.offer.length)] });
 
   // ---- summoning
-  const spare = me.power - saving - (wanted && army.length > 4 ? wanted : 0) - (awaking && army.length > 8 ? 9999 : 0), coming: { t: UnitType }[] = [...s.circles.filter((c) => c.o === p), ...me.deep], wish = Math.min(4 * done + 2, m.level === 'easy' ? 12 : 26), cults = workers.length + coming.filter((c) => c.t === 'Acolyte').length; let purse = spare;
+  const spare = me.power - saving - (wanted && army.length > 4 ? wanted : 0) - (awaking && army.length > 8 ? 9999 : 0), coming: { t: UnitType }[] = [...s.circles.filter((c) => c.o === p), ...me.deep], wish = Math.min(4 * (done + (going ? 1 : 0)) + 2, m.level === 'easy' ? 12 : 26), cults = workers.length + coming.filter((c) => c.t === 'Acolyte').length; let purse = spare;
   const call = (t: UnitType) => { const many = f === 'BG' && UNITS[t].from !== 'shrine' ? builds.filter((b) => able(s, b, t)).length : 1; if (coming.filter((c) => UNITS[c.t].from === UNITS[t].from).length > 2 * many || s.whyUnit(p, t) || purse < s.unitCost(p, t)) return false; s.send({ p, c: 'summon', t }); purse -= s.unitCost(p, t) * many; return true; };
-  if (cults < wish) call('Acolyte');
-  if (cults >= Math.min(wish, 5)) for (let k = 0; k < 2; k++) {
-    const have = (t: UnitType) => army.filter((u) => u.t === t).length + coming.filter((c) => c.t === t).length, want = WANT[f].filter(([t]) => builds.some((b) => able(s, b, t)) && (t !== 'KingInYellow' || !have(t)) && (t !== GIANT[f] || (m.level !== 'easy' && wise >= RULES.giantAt && army.length > 5 && !hasGiant(s, p) && me.sup + UNITS[t].sup <= me.supMax))).sort((a, b) => (have(a[0]) + .5) * UNITS[a[0]].sup / a[1] - (have(b[0]) + .5) * UNITS[b[0]].sup / b[1]); if (!want.length) break; if (!call(want[0][0]) && me.sup + 6 < me.supMax && want[1] && purse > s.unitCost(p, want[0][0])) call(want[1][0]);
+  // chanters first, even while saving for a Gate: they pay for themselves within the minute
+  if (cults < wish) { purse = Math.max(spare, me.power - 30); for (let k = 0; k < (m.level === 'easy' ? 1 : 2) && cults + k < wish; k++) call('Acolyte'); purse = Math.min(purse, spare); }
+  if (cults >= Math.min(wish, 6)) for (let k = 0; k < 2; k++) {
+    const have = (t: UnitType) => army.filter((u) => u.t === t).length + coming.filter((c) => c.t === t).length, want = WANT[f].filter(([t]) => builds.some((b) => able(s, b, t)) && (t !== 'KingInYellow' || !have(t)) && (t !== 'HighPriest' || army.length >= (have(t) + 1) * 5) && (t !== GIANT[f] || (m.level !== 'easy' && wise >= RULES.giantAt && army.length > 5 && !hasGiant(s, p) && me.sup + UNITS[t].sup <= me.supMax))).sort((a, b) => (have(a[0]) + .5) * UNITS[a[0]].sup / a[1] - (have(b[0]) + .5) * UNITS[b[0]].sup / b[1]); if (!want.length) break; if (!call(want[0][0]) && me.sup + 6 < me.supMax && want[1] && purse > s.unitCost(p, want[0][0])) call(want[1][0]);
   }
 
   // ---- Great Cthulhu's reserve: up beside whatever is under attack, or by the enemy when the tide is high

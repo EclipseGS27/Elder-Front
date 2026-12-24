@@ -234,18 +234,23 @@ def signature():
         (lambda X,Y,Z,N:(np.abs(np.abs(X)-11.6)<2.8)&(np.min([np.abs(Z-q) for q in(-17.4,7.4)],0)<2.8)&(Y>76)|(np.abs(np.abs(X)-30)<4.2)&(np.min([np.abs(Z-q) for q in(-26,26.4)],0)<4.2)&(Y>61)&(N[:,1]>.3),'marble',STONE),
         (lambda X,Y,Z,N:(np.abs(X)<18.4)&(Y<30.2)&(Y>28.6)&(Z<29)&(N[:,1]>.7),'plank',(112,78,58))])
 def ward():
-    s=Solid((-20.5,20.5),(0,93),(-20.5,20.5))
-    s.frus(8,11,(4.6,4.6),(7.4,7.4)).frus(11,17,(6.4,6.4),(5.6,5.6)).frus(17,21,(5,5),(5.4,5.4)).frus(20.4,23,(6.8,6.8),(5.4,5.4)).frus(22.6,26,(5.4,5.4),(4.8,4.8)).lathe([(6,26),(4.4,32),(3.9,44),(4.2,46),(6.4,49),(5,51)],smooth=0,sides=8,turn=22.5)
+    s=Solid((-20.5,20.5),(0,97),(-20.5,20.5))
+    s.frus(8,11,(4.6,4.6),(7.4,7.4)).frus(11,17,(6.4,6.4),(5.6,5.6)).frus(17,21,(5,5),(5.4,5.4)).frus(20.4,23,(6.8,6.8),(5.4,5.4)).frus(22.6,26,(5.4,5.4),(4.8,4.8)).lathe([(6,26),(4.4,32),(3.9,44),(4.2,46),(6.4,49),(5,53)],smooth=0,sides=8,turn=22.5)
     for i in range(4):
         with s.at(r=(0,90*i,0)):s.slab(arch(2,12,17.6),5,9,op='-').slab([(-4.6,9.6),(0,7),(4.6,9.6),(0,12)],6.4,8.4)
         a=math.radians(45+90*i);d=np.array([math.sin(a),math.cos(a)])*1.414;leg(s,(d[0]*5.4,13,d[1]*5.4),(d[0]*12.4,15.4,d[1]*12.4),(d[0]*14.6,0,d[1]*14.6),2.7)
+    head=s.at((0,2,0));head.__enter__()
     s.ell((0,60,-1),(8,11,7)).lathe([(8.4,66),(9.2,70),(6,74),(3,76)],(0,-1.4))
-    with s.at((0,59.4,3.6)):mask(s,20,.0)
-    s.ell((0,54,8.6),(2.7,4.4,3.4),op='-',k=.3).ell((0,54,5.6),(2.6,4.2,1.6))
+    # the screaming face, feature for feature where the drawing has it: brow 67, eyes 65.2, nose 62.8, mouth 56, chin 50.6
+    s.ell((0,61.4,2.2),(6.1,8.6,6.2)).ell((0,55.6,2.8),(4.7,5.3,5.6),k=1.2)
+    for x in(-1,1):s.tube([(x*.9,66.6,7.9),(x*2.6,67.5,7.5),(x*4.6,66.3,5.9)],[.75,.8,.5],k=.7).ell((x*3.7,61.6,6),(1.7,1.5,1.5),k=.9).tube([(x*1.5,61.9,8.2),(x*3.1,59.6,7.6),(x*3.9,56,6.3)],[.4,.6,.4],k=.5)
+    s.tube([(0,67,8),(0,64.8,8.8),(0,62.9,9.9)],[.6,.75,1.05],k=.5)
+    for x in(-1,1):s.ell((x*.95,62.7,8.9),(.7,.6,.8),k=.35).ell((x*3.05,65.1,7.6),(1.65,.85,1.9),op='-',k=.2)
+    s.ell((0,56,8.6),(2.65,4.3,4.2),op='-',k=.3).ell((0,56,4.9),(2.7,4.4,1.7));t=np.radians(np.linspace(0,360,33));s.tube(np.stack([2.85*np.sin(t),56+4.5*np.cos(t),7.75-1.1*np.abs(np.sin(t))-.55*(np.cos(t)<0)*np.cos(t)**2],1),.5,n=0,k=.3)
     t=np.radians(np.linspace(0,360,41));s.tube(np.stack([10.4*np.sin(t),70+1.6*np.cos(t*2),-1.4+9.6*np.cos(t)],1),1.35,n=0)
     for a in(45,135,-45,-135,90,-90):r=math.radians(a);s.horn([(10*math.sin(r),70.6,-1.4+9.4*math.cos(r)),(11.4*math.sin(r),75,-1.4+10.6*math.cos(r)),(8*math.sin(r),78.6,-1.4+7.6*math.cos(r))],1.7,ridge=0)
-    s.lathe([(3.4,74),(2,77),(4,79),(2.2,80.4),(3.8,81.6),(2.6,84),(.1,92.4)],sides=4,turn=45)
+    s.lathe([(3.4,74),(2,77),(4,79),(2.2,80.4),(3.8,81.6),(2.6,84),(.1,93.6)],sides=4,turn=45);head.__exit__(None,None,None)
     def cloth(X,Y,Z):
-        z=Z+2;a=np.degrees(np.arctan2(X,z));b=np.abs(a);R=np.hypot(X,z);r=9.2+.035*(70-Y);hem=33+26*np.clip((b-150)/20,-1,0)*0+np.where(b>120,0,(120-b)*.18)+3.5*np.sin(a*.21)+2*np.sin(a*.5);return np.maximum((np.abs(R-r-.6*np.sin(np.radians(a)*20))-.8)*.75,np.maximum(np.maximum(hem-Y,Y-71)*.7,(48-b)*.13))
-    s._put(cloth,(-13,30,-15),(13,71,11),'+',.2)
+        z=Z+2;a=np.degrees(np.arctan2(X,z));b=np.abs(a);R=np.hypot(X,z);r=9.2+.035*(70-Y);hem=39+26*np.clip((b-150)/20,-1,0)*0+np.where(b>120,0,(120-b)*.18)+3.5*np.sin(a*.21)+2*np.sin(a*.5);return np.maximum((np.abs(R-r-.6*np.sin(np.radians(a)*20))-.8)*.75,np.maximum(np.maximum(hem-Y,Y-73)*.7,(48-b)*.13))
+    s._put(cloth,(-13,34,-15),(13,73,11),'+',.2)
     s.rough(.03);return dict(s=s,side='R',main=(-25,18),fe=2,tris=14000)
