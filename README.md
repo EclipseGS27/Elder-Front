@@ -32,6 +32,8 @@ Then open the address it prints. PC with mouse and keyboard.
 - **Build**: click a card, click the ground. Seven buildings: Heart, Shrine (cultists), Den (monsters), Pit (big ones), one of the faction's own, Altar (the god), Ward stone (guards and sees what hides). A Pit needs a Den, an Altar needs a Pit. Nothing has levels.
 - **Summon**: one click on a card. The creature finds its own place beside its building; Acolytes appear beside the Gate that is shortest of hands. Right-click the card to cancel.
 - **Right-click** the ground and fighters go there, fighting what they meet. Double right-click sends them past it. Acolytes only walk.
+- **Attack an area** (F, or the crossed swords): click a place and your army clears everything round it. Choose whom they go for first: anyone, cultists, small, big, flyers or buildings.
+- **Learn to play** on the menu is a short staged match that teaches all of it.
 
 ## Fighting
 - Creatures hurt each other at about a third of their full strength (`RULES.hurt`), so fights last. Wards, Omens and blows on cultists keep their full strength, and creatures break buildings more slowly (`RULES.brick`).
@@ -52,7 +54,7 @@ Then open the address it prints. PC with mouse and keyboard.
 
 
 ## Keys
-Left drag selects, right-click does the rest, WASD or the screen edge moves the camera, K runs home. Also: Q trick, R wake your god, T surface (Great Cthulhu), F1 to F3 Omens, 0 whole army, Ctrl and a number for groups, Space last alarm, Delete tear down.
+Left drag selects, right-click does the rest, WASD or the screen edge moves the camera, K runs home, F attacks an area. Also: M walk without fighting, Q trick, R wake your god, T surface (Great Cthulhu), F1 to F3 Omens, 0 whole army, Ctrl and a number for groups, Space last alarm, Delete tear down.
 
 ## Layout
 | Where | What |
@@ -62,10 +64,13 @@ Left drag selects, right-click does the rest, WASD or the screen edge moves the 
 | `src/sim/ways.ts` | What makes each faction play differently: tide, cells, pilgrims, ripening, applause, where creatures appear, and what your side does by itself |
 | `src/sim/lore.ts` | Secrets: what they are and how they are offered |
 | `src/sim/giants.ts` | Giants and gods |
+| `src/sim/facts.ts` | What the screen says about the match: time to victory, what a blow is worth, what an order will do. Read only |
+| `src/sim/lesson.ts` | Learn to play |
 | `src/sim/tricks.ts`, `omens.ts` | Creature abilities and map powers |
 | `src/sim/bot.ts` | Computer players. They send the same commands a person does. |
 | `src/sim/map.ts`, `path.ts` | Maps and finding the way |
 | `client/main.ts` | Menu, clock, mouse and keyboard |
+| `client/record.ts` | Remembers the match so the last page can say what decided it |
 | `client/hud.ts` | The match panels, laid out like Red Alert 3: map, supply bar, Power, tabs and cards down the right; selection bottom right; Omens on the left; Doom and secrets bottom left; and the hint line |
 | `tools/ui.py` | Makes each faction's own frames and the mouse pointers from the painted art |
 | `client/view.ts` | Puts the match on screen |
@@ -96,7 +101,7 @@ To add one made elsewhere, save it as `<faction>-<kind>.glb` and run step 3 on i
 Kinds: heart, shrine, den, pit, signature, altar, ward. Two more rise by themselves: an `eye` behind every Gate that is held, and a `reliquary` beside every Heart, brighter with each secret. Held Gates also get a wall (the tall one at starting Gates), and barricades stand where bridges begin.
 
 ## Checks
-`npm run typecheck`, `npm test`, `npm run build`. `npm run balance` plays bot matches and prints one line for each. `npm run balance -- 2 20` plays 2 duels for each side of every pair and 20 four-player matches; add `0/4` to `3/4` to split it over four windows.
+`npm run walk` sends groups across the maps and prints who arrives. `npm run typecheck`, `npm test`, `npm run build`. `npm run balance` plays bot matches and prints one line for each. `npm run balance -- 2 20` plays 2 duels for each side of every pair and 20 four-player matches; add `0/4` to `3/4` to split it over four windows.
 
 ## Credits
 - Music: "Incantation" by [Scott Buckley](https://www.scottbuckley.com.au), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

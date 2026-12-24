@@ -37,11 +37,12 @@ export class Paths {
   private free(cx: number, cy: number): [number, number] {
     const { w, h, land } = this; for (let r = 1; r < 40; r++) { let best = 1e9, bx = -1, by = -1; for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { if (x < 0 || y < 0 || x >= w || y >= h || land[y * w + x] === 2) continue; const d = sq(x - cx) + sq(y - cy); if (d < best) { best = d; bx = x; by = y; } } if (bx >= 0) return [bx, by]; } return [cx, cy];
   }
-  /** The next place to head for from here, a few cells along the way. */
-  next(f: Int32Array, x: number, y: number): { x: number; y: number } | null {
-    const { w, h } = this; let i = Math.min(h - 1, y | 0) * w + Math.min(w - 1, x | 0); if (f[i] === 0 || f[i] >= OUT) return null; let steps = 3;
-    while (steps--) { let best = f[i], to = -1; const cx = i % w, cy = (i / w) | 0; for (let k = 0; k < 8; k++) { const nx = cx + DX[k], ny = cy + DY[k]; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const n = ny * w + nx; if (f[n] < best && (k < 4 || (f[cy * w + nx] < OUT && f[ny * w + cx] < OUT))) { best = f[n]; to = n; } } if (to < 0) break; i = to; if (best === 0) break; }
-    return { x: (i % w) + .5, y: ((i / w) | 0) + .5 };
+  /** The next cells of the way, nearest first. */
+  trail(f: Int32Array, x: number, y: number, steps: number): number[] {
+    const { w, h } = this, out: number[] = []; let i = Math.min(h - 1, Math.max(0, y | 0)) * w + Math.min(w - 1, Math.max(0, x | 0)); if (f[i] >= OUT) return out;
+    while (steps-- && f[i] > 0) { let best = f[i], to = -1; const cx = i % w, cy = (i / w) | 0; for (let k = 0; k < 8; k++) { const nx = cx + DX[k], ny = cy + DY[k]; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; const n = ny * w + nx; if (f[n] < best && (k < 4 || (f[cy * w + nx] < OUT && f[ny * w + cx] < OUT))) { best = f[n]; to = n; } } if (to < 0) break; out.push(i = to); } return out;
   }
+  /** The next place to head for from here, a few cells along the way. */
+  next(f: Int32Array, x: number, y: number): { x: number; y: number } | null { const l = this.trail(f, x, y, 3), i = l[l.length - 1]; return i === undefined ? null : { x: (i % this.w) + .5, y: ((i / this.w) | 0) + .5 }; }
 }
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];

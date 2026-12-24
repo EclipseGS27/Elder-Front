@@ -83,8 +83,10 @@ export class View {
   resize(w: number, h: number) { this.camera.aspect = w / h; const z = hudScale(h); this.camera.setViewOffset(w, h, 156 * z, 40 * z, w, h); this.lens.size(w, h); const m = this.s.map; this.most = Math.max(140, m.h * 1.2 / .611, (m.w * 1.12) / (.611 * (w - 312 * z) / h)); this.want = Math.min(this.want, this.most); }
   /** Turn the wheel over a point of the screen: what lies under the pointer stays there. */
   wheel(delta: number, sx: number, sy: number) { this.want = Math.max(14, Math.min(this.most, this.want * Math.exp(delta * .0018))); const p = this.at(sx, sy); this.hang = p && { x: sx, y: sy, at: p }; }
-  /** Look at a place, but never far past the edge of the map. */
-  look(x: number, y: number) { const { w, h } = this.s.map, side = this.zoom * .3, mx = Math.min(w / 2, Math.max(4, side * this.camera.aspect - 40)), my = Math.min(h / 2, Math.max(2, side - 28)); this.target.set(Math.max(mx, Math.min(w - mx, x)), 0, Math.max(my, Math.min(h - my, y))); }
+  /** Moving the view lets go of the point the wheel was turned over, so zooming never fights the keys. */
+  loose() { this.hang = null; }
+  /** Look at a place, but never far past the edge of the map. There is always room to move, even high up. */
+  look(x: number, y: number) { const { w, h } = this.s.map, side = this.zoom * .3, mx = Math.min(w * .28, Math.max(4, side * this.camera.aspect - 40)), my = Math.min(h * .25, Math.max(2, side - 28)); this.target.set(Math.max(mx, Math.min(w - mx, x)), 0, Math.max(my, Math.min(h - my, y))); }
   /** Close in, the camera lies low; high up it looks straight down. */
   private aim() { const z = this.zoom, tilt = z < 24 ? .78 - (24 - z) * .02 : .78 + Math.min(.2, (z - 24) * .004) + .55 * far(z, [90, 190]); this.camera.position.set(this.target.x, Math.sin(tilt) * z, this.target.z + Math.cos(tilt) * z).addScaledVector(this.shake, 1 - this.table); this.camera.lookAt(this.target.x + this.shake.x * .5 * (1 - this.table), 1.2, this.target.z); const near = Math.max(1, z * .05); if (Math.abs(this.camera.near - near) > near * .1) { this.camera.near = near; this.camera.updateProjectionMatrix(); } this.camera.updateMatrixWorld(); }
   private rise(dt: number) {

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "balance": "esbuild tools/balance.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/balance.mjs --log-level=warning && node node_modules/.cache/balance.mjs",
+    "walk": "esbuild tools/walk.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/walk.mjs --log-level=warning && node node_modules/.cache/walk.mjs",
     "dev": "vite",
     "online": "wrangler dev --port 8787",
     "test": "vitest run",

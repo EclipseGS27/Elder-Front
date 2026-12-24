@@ -2,7 +2,7 @@
 // Every browser runs the whole match. The server only collects orders, puts them in one order for everybody, and beats the time.
 import { BUILDS, FACTION_IDS, UNITS, type Faction } from './sim/data';
 import type { Level } from './sim/bot';
-import type { Cmd, Order, OrderKind } from './sim/sim';
+import { PREY, type Cmd, type Order, type OrderKind, type Prey } from './sim/sim';
 
 export type Mode = 'duel' | 'all' | 'pairs' | 'siege';
 export const MODES: Record<Mode, { name: string; about: string; map: string; teams: number[] }> = { duel: { name: 'Duel', about: 'One rival', map: 'harbour', teams: [0, 1] }, all: { name: 'Free-for-all', about: 'Everyone alone', map: 'coast', teams: [0, 1, 2, 3] }, pairs: { name: 'Two sides', about: 'You and an ally', map: 'coast', teams: [0, 1, 0, 1] }, siege: { name: 'Siege', about: 'Three against one', map: 'coast', teams: [0, 1, 1, 1] } };
@@ -38,7 +38,7 @@ export function clean(v: unknown, p: number): Cmd | null {
   switch (c.c) {
     case 'order': {
       const u = ids(), o = c.o as Record<string, unknown> | null; if (!u || !o || typeof o !== 'object') return null; const k = o.k as OrderKind; let to: Order;
-      if (PLACE.includes(k) && num(o.x) && num(o.y)) to = { k, x: o.x, y: o.y }; else if (THING.includes(k) && whole(o.id)) to = { k, id: o.id }; else if (BARE.includes(k)) to = { k }; else return null; return { p, c: 'order', u, o: to, q: c.q === true };
+      if (PLACE.includes(k) && num(o.x) && num(o.y)) to = { k, x: o.x, y: o.y }; else if (k === 'sweep' && num(o.x) && num(o.y)) to = { k, x: o.x, y: o.y, want: PREY.includes(o.want as Prey) ? (o.want as Prey) : 'any' }; else if (THING.includes(k) && whole(o.id)) to = { k, id: o.id }; else if (BARE.includes(k)) to = { k }; else return null; return { p, c: 'order', u, o: to, q: c.q === true };
     }
     case 'trick': { const u = ids(); return u && at ? { p, c: 'trick', u, x, y, ...(whole(id) ? { id } : {}) } : null; }
     case 'surface': return at ? { p, c: 'surface', x, y } : null;

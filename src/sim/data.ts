@@ -58,6 +58,15 @@ export const ROLE: Record<UnitType, string> = {
   Nightgaunt: 'Hunts cultists', FlyingPolyp: 'Shells crowds from the air', HuntingHorror: 'Strikes and is gone', Nyarlathotep: 'Appears where it hurts', Ghoul: 'Floods the field', Fungi: 'Slows and shoots', DarkYoung: 'Holds the line', ShubNiggurath: 'Never stops breeding',
   Undead: 'Holds the line and never runs', Byakhee: 'Hunts priests and drops the dead', KingInYellow: 'Leads and spoils the land', Hastur: 'Scatters armies', Dagon: 'Brings the sea with him', Haunter: 'Brings the night with it', GnophKeh: 'Tramples and grows', Dweller: 'Swallows the dead', Cell: 'Steals and watches', Pilgrim: 'Carries a building',
 };
+/** What each creature is good for, and what to watch out for. */
+export const JOB: Record<UnitType, [string, string]> = {
+  Acolyte: ['Send two to every Gate. Four at a Gate earn the most.', 'Dies to anything. Keep a guard near.'], HighPriest: ['Keep it behind your fighters.', 'Falls quickly when reached.'],
+  DeepOne: ['Attack in groups along the water.', 'Cannot hit flyers.'], Shoggoth: ['Meet crowds at a bridge. It hits everything beside it.', 'Slow, and cannot hit flyers.'], Starspawn: ['Send it at big creatures and flyers.', 'Costly. Do not leave it alone.'], Cthulhu: ['Walk him into the largest fight you can find.', 'Very slow on dry land.'],
+  Nightgaunt: ['Fly round the front and hunt cultists.', 'Leave before their guards come.'], FlyingPolyp: ['Fire over your front line at crowds.', 'Cannot hit other flyers.'], HuntingHorror: ['Strike a weak spot, then leave.', 'Cannot win a long fight.'], Nyarlathotep: ['Learn secrets first. He grows with them.', 'Less tough than the other gods.'],
+  Ghoul: ['Send many at once over open ground.', 'Big creatures crush a tight pack.'], Fungi: ['Fire over your front line. Reaches flyers.', 'Weak when something catches it.'], DarkYoung: ['Plant it on a road you want to hold.', 'Slow, and cannot hit flyers.'], ShubNiggurath: ['Let her walk with the horde she breeds.', 'The slowest of the gods.'],
+  Undead: ['Trade them freely. Their deaths pay you.', 'Never run home, and cannot hit flyers.'], Byakhee: ['Hunt High Priests and flyers.', 'Loses to a prepared guard.'], KingInYellow: ['Keep him just behind the front.', 'Only one at a time.'], Hastur: ['Watch many deaths first. He grows with them.', 'Slow to reach a new front.'],
+  Dagon: ['Lead with him. Your army below can rise beside him.', 'One at a time.'], Haunter: ['Lead with it against buildings. They stop working.', 'Less tough than other giants.'], GnophKeh: ['Send it into small creatures and corpses.', 'Cannot hit flyers.'], Dweller: ['Put it where many die. It heals on them.', 'The slowest giant.'], Cell: ['Plant it beside a rich Gate.', 'Ward stones find it.'], Pilgrim: ['Keep it safe until it arrives.', 'Dies to anything.'],
+};
 /** The big creatures' finishers: how long each takes, and when the victim dies in it (0 to 1). */
 export const FINISH: Partial<Record<UnitType, { time: number; at: number }>> = {
   Cthulhu: { time: 2.6, at: .74 }, Starspawn: { time: 1.7, at: .6 }, Shoggoth: { time: 1.9, at: .62 }, Nyarlathotep: { time: 2, at: .62 }, HuntingHorror: { time: 1.7, at: .7 }, FlyingPolyp: { time: 1.9, at: .72 },
@@ -112,6 +121,7 @@ export const RULES = {
   /** Acolytes at the first Gate, and one dial over what every Gate pays. */ firstCult: 6, rich: 1.6,
   /** Running home: how much faster, and how much of a shot and of a claw a runner feels. */ fleeFast: 1.35, fleeShot: .6, fleeClaw: 1.3,
   /** A finisher needs a small enemy this weak, breaks on a blow worth this share of the killer's health, and is ready again after this many seconds. */ finAt: .4, finBreak: .04, finEvery: 9,
+  /** How far round the mark an attack on an area reaches, in metres. */ sweep: 13,
   /** A standing order leaves this much Power for the player. */ standing: 60,
   boil: 3, crumble: 90, crumbleR: 18, unfold: 8,
   /** Secrets needed to call your giant, and to wake your god. */ giantAt: 3, ritualAt: 5,

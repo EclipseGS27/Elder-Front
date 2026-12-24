@@ -10,9 +10,13 @@ import { able, applaud, berth, earn, lendHand, everySecond, everyStep, masks, me
 import { everyLore, faded, fallen, learn, struck, tricked, warded, wisdom } from './lore';
 import { arise, cast, everyGiant, hasGiant, smothered, stepGiant, type Later } from './giants';
 
-export type OrderKind = 'idle' | 'move' | 'amove' | 'attack' | 'hold' | 'chant' | 'claim' | 'build' | 'ritual' | 'cave' | 'dash' | 'haul' | 'ferry' | 'cell' | 'unfold' | 'flee' | 'charge';
-export interface Order { k: OrderKind; x?: number; y?: number; id?: number; sx?: number; sy?: number; n?: number; /** Where it stood when last looked at, to tell when it is stuck in a crowd. */ px?: number; py?: number }
+export type OrderKind = 'idle' | 'move' | 'amove' | 'attack' | 'hold' | 'chant' | 'claim' | 'build' | 'ritual' | 'cave' | 'dash' | 'haul' | 'ferry' | 'cell' | 'unfold' | 'flee' | 'charge' | 'sweep';
+/** Whom an attack on an area goes for first. */
+export type Prey = 'any' | 'cult' | 'small' | 'big' | 'fly' | 'build';
+export const PREY: Prey[] = ['any', 'cult', 'small', 'big', 'fly', 'build'];
+export interface Order { k: OrderKind; x?: number; y?: number; id?: number; sx?: number; sy?: number; n?: number; /** Whom a sweep goes for first. */ want?: Prey; /** Where it stood when last looked at, to tell when it is stuck in a crowd. */ px?: number; py?: number }
 export interface Unit {
+  /** The corner it is walking to, what for, on which map, and when to look again. */ wx: number; wy: number; wk: number; wv: number; wt: number; /** Which side it passes whoever stands in the way, until when, how long it has been held up, and until when it waits. */ side: number; sideT: number; bump: number; rest: number; /** Squeezing through a gap narrower than itself, until then. */ tight: number;
   e: 'u'; id: number; t: UnitType; o: number; x: number; y: number; fx: number; fy: number; hp: number; max: number; ord: Order; q: Order[]; tgt: number; cd: number; hit: number; hitId: number;
   trick: number; stun: number; root: number; slow: number; slowK: number; sleep: number; mad: number; flee: number; flx: number; fly: number; hide: number; guard: number; haste: number; taunt: number; tauntBy: number;
   grow: number; copy: number; seen: number; vx: number; vy: number; stuck: number; hurt: number; away: number; carry: { t: UnitType; o: number; hp: number }[]; brood: number; /** When a raised Undead falls apart. */ crumble: number; /** The building a pilgrim carries. */ load: BuildKind | null; /** Killing something in its grip until this step, what it holds, and when it may do so again. */ fin: number; finId: number; finNext: number; /** Held in a killer's grip until this step. */ held: number;
@@ -38,6 +42,8 @@ export interface Seat { f: Faction; team: number; bot?: Level; name?: string; he
 interface Shot { at: number; from: number; to: number; dmg: number; splash: number; o: number; air: boolean; x: number; y: number }
 export interface Spot { x: number; y: number; r: number; max: number; o: number; keep: boolean; kind: 'gate' | 'spoil' | 'tree' | 'heart' | 'isle'; id: number }
 export const T = RULES.tick, S2 = 2; // S2: metres per cell of the sight and corruption grids
+/** Directions of a sunflower's seeds: k spots at root k metres fill a disc evenly. */
+const SPIN: [number, number][] = [[1, 0]]; for (let i = 1; i < 400; i++) { const [x, y] = SPIN[i - 1]; SPIN.push([x * -.7373688780783197 - y * .6754902942615238, x * .6754902942615238 + y * -.7373688780783197]); }
 const d2 = (ax: number, ay: number, bx: number, by: number) => (ax - bx) * (ax - bx) + (ay - by) * (ay - by);
 export const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.sqrt(d2(a.x, a.y, b.x, b.y));
 
@@ -67,7 +73,8 @@ export class Sim {
   send(c: Cmd) { this.cmds.push(c); }
   /** Has this player learned that secret? */
   knows(o: number, id: string) { return o >= 0 && this.players[o].arts.includes(id); }
-  riteTicks(_o: number) { return RULES.riteTime * T; }
+  /** Only the lesson shortens this. */ riteK = 1;
+  riteTicks(_o: number) { return RULES.riteTime * T * this.riteK; }
   omenR(o: number, i: number) { return OMENS[this.players[o].f][i].r; }
   /** Throws a creature through the air to a place, or as far as the first wall. */
   hurl(u: Unit, x: number, y: number, v: number, stun = true) { if (u.hop > this.tick || u.away || u.held > this.tick) return; const d = Math.sqrt(d2(u.x, u.y, x, y)), n = Math.max(4, Math.round(d / v * T)); this.release(u); u.hit = 0; u.hop = this.tick + n; u.hvx = (x - u.x) / n; u.hvy = (y - u.y) / n; if (stun) u.stun = Math.max(u.stun, u.hop + 8); this.ev.push({ k: 'hurl', id: u.id, x: u.x, y: u.y, x2: x, y2: y, o: u.o, n: n / T }); }
@@ -95,7 +102,7 @@ export class Sim {
   private foot(b: Build, id: number) { this.block(b.x, b.y, BUILDS[b.k].size, id); if (b.k === 'heart') this.block(b.x + RELIQUARY.x, b.y + RELIQUARY.y, RELIQUARY.size, id); }
   block(x: number, y: number, s: number, id: number) { const { w } = this.map, x0 = Math.round(x - s / 2), y0 = Math.round(y - s / 2); for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) this.occ[(y0 + j) * w + x0 + i] = id; this.paths.changed(); }
   addUnit(t: UnitType, o: number, x: number, y: number): Unit {
-    const d = UNITS[t], c = this.map.w / 2, k = Math.sqrt(d2(x, y, c, this.map.h / 2)) || 1, u: Unit = { e: 'u', id: this.ids++, t, o, x, y, fx: (c - x) / k, fy: (this.map.h / 2 - y) / k, hp: d.hp, max: d.hp, ord: { k: 'idle' }, q: [], tgt: 0, cd: 0, hit: 0, hitId: 0, trick: this.tick, stun: 0, root: 0, slow: 0, slowK: 1, sleep: 0, mad: 0, flee: 0, flx: 0, fly: 0, hide: 0, guard: 0, haste: 0, taunt: 0, tauntBy: 0, grow: 0, copy: 0, seen: 0, vx: 0, vy: 0, stuck: 0, hurt: -999, away: 0, carry: [], brood: 0, crumble: 0, load: null, fin: 0, finId: 0, finNext: 0, held: 0, age: 0, size: t === 'GnophKeh' ? .82 : 1, hop: 0, hvx: 0, hvy: 0, leap: 0, spore: 0, sporeT: 0, lure: 0 };
+    const d = UNITS[t], c = this.map.w / 2, k = Math.sqrt(d2(x, y, c, this.map.h / 2)) || 1, u: Unit = { e: 'u', id: this.ids++, t, o, x, y, fx: (c - x) / k, fy: (this.map.h / 2 - y) / k, hp: d.hp, max: d.hp, ord: { k: 'idle' }, q: [], tgt: 0, cd: 0, hit: 0, hitId: 0, trick: this.tick, stun: 0, root: 0, slow: 0, slowK: 1, sleep: 0, mad: 0, flee: 0, flx: 0, fly: 0, hide: 0, guard: 0, haste: 0, taunt: 0, tauntBy: 0, grow: 0, copy: 0, seen: 0, vx: 0, vy: 0, stuck: 0, hurt: -999, away: 0, carry: [], brood: 0, crumble: 0, load: null, fin: 0, finId: 0, finNext: 0, held: 0, age: 0, size: t === 'GnophKeh' ? .82 : 1, hop: 0, hvx: 0, hvy: 0, leap: 0, spore: 0, sporeT: 0, lure: 0, wx: 0, wy: 0, wk: -1, wv: -1, wt: 0, side: 0, sideT: 0, bump: 0, rest: 0, tight: 0 };
     this.units.push(u); this.ents.set(u.id, u); if (o >= 0) this.players[o].n.made++; return u;
   }
   addBuild(k: BuildKind, o: number, x: number, y: number, done: number): Build {
@@ -126,7 +133,7 @@ export class Sim {
     if (c.c === 'order') {
       const us = c.u.map(mine).filter((u): u is Unit => !!u && u.ord.k !== 'flee'), slots = this.slots(us, c.o);
       if (c.o.k === 'flee') { for (const u of us) this.flee(u); return; } us.forEach((u, i) => { let o: Order = { ...c.o }; const d = UNITS[u.t]; if (u.t === 'Cell') return; if (u.t === 'Pilgrim') { if (o.x === undefined || !u.load) return; const [a, b] = this.snap(u.load, o.x, o.y!); if (this.fits(c.p, u.load, a, b)) this.give(u, { k: 'unfold', x: a, y: b }); return; } if (['chant', 'claim', 'build', 'ritual'].includes(o.k) && !d.worker) { const g = this.ents.get(o.id!); o = g?.e === 'g' && g.o >= 0 && !this.ally(g.o, u.o) ? { k: 'attack', id: g.id } : { k: 'amove', x: g?.x ?? u.x, y: (g?.y ?? u.y) + 4 }; }
-        if (o.x !== undefined && (o.k === 'move' || o.k === 'amove')) { o.sx = slots[i][0]; o.sy = slots[i][1]; }
+        if (o.x !== undefined && (o.k === 'move' || o.k === 'amove' || o.k === 'sweep')) { o.sx = slots[i][0]; o.sy = slots[i][1]; }
         if (c.q && u.ord.k !== 'idle') u.q.push(o); else { if (u.ord.k === 'haul' || u.ord.k === 'ferry') this.drop(u); u.q = []; this.give(u, o); } });
     } else if (c.c === 'trick') {
       const all = c.u.map(mine).filter((u): u is Unit => !!u && this.trickReady(u)); let best: Unit | null = null, bd = 1e9; const t = c.id ? this.ents.get(c.id) : undefined; for (const u of all) { const d = d2(u.x, u.y, t?.x ?? c.x, t?.y ?? c.y); if (d < bd) { bd = d; best = u; } } if (best) this.useTrick(best, c.x, c.y, t);
@@ -153,11 +160,21 @@ export class Sim {
   call(o: number, t: UnitType, x: number, y: number, home: number) { this.players[o].power -= this.unitCost(o, t); const k: Circle = { e: 'c', id: this.ids++, o, t, x, y, hp: RULES.circleHp, max: RULES.circleHp, at: 0, time: 0, by: 0, seen: 0, home }; this.circles.push(k); this.ents.set(k.id, k); this.count(); this.ev.push({ k: 'circle', x, y, o, id: k.id }); }
   snap(k: BuildKind, x: number, y: number): [number, number] { const s = BUILDS[k].size; return [Math.round(x - s / 2) + s / 2, Math.round(y - s / 2) + s / 2]; }
   /** Places for a group round a point, so they do not all fight for one spot. */
+  /** A place for each of them round the goal: fighters in front, shooters behind, nobody crossing over, and never behind a wall. */
   private slots(us: Unit[], o: Order): [number, number][] {
-    if (o.x === undefined || us.length < 2) return us.map(() => [o.x ?? 0, o.y ?? 0]); let ax = 0, ay = 0; for (const u of us) { ax += u.x; ay += u.y; } ax = o.x - ax / us.length; ay = o.y! - ay / us.length; const l = Math.sqrt(ax * ax + ay * ay) || 1; ax /= l; ay /= l;
-    const big = Math.max(...us.map((u) => UNITS[u.t].r)), gap = us.length > 60 ? Math.min(5, big * 2 + .5) : Math.min(6, big * 2 + 1.1), cols = Math.max(1, Math.ceil(Math.sqrt(us.length * 1.8))), order = us.map((u, i) => i).sort((a, b) => UNITS[us[a].t].range - UNITS[us[b].t].range || a - b), out: [number, number][] = [];
-    order.forEach((i, n) => { const row = (n / cols) | 0, inRow = Math.min(cols, us.length - row * cols), c = (n % cols) - (inRow - 1) / 2, rows = Math.ceil(us.length / cols), back = row - (rows - 1) / 2; let x = o.x! - ay * c * gap - ax * back * gap, y = o.y! + ax * c * gap - ay * back * gap; if (this.shut(x, y) && !UNITS[us[i].t].fly) { x = o.x!; y = o.y!; } out[i] = [x, y]; }); return out;
+    if (o.x === undefined || !us.length) return us.map(() => [0, 0]); const walks = us.find((u) => !UNITS[u.t].fly); if (walks) [o.x, o.y] = this.footing(walks, o.x, o.y!); const gx = o.x, gy = o.y!; if (us.length < 2) return [[gx, gy]];
+    let ax = 0, ay = 0; for (const u of us) { ax += u.x; ay += u.y; } ax = gx - ax / us.length; ay = gy - ay / us.length; const l = Math.sqrt(ax * ax + ay * ay) || 1; ax /= l; ay /= l;
+    // each takes the room of its own body, so one giant does not spread the small ones over half the map
+    const R = us.map((u) => UNITS[u.t].r + (us.length > 60 ? .2 : .35)), far = (u: Unit) => (UNITS[u.t].range > 3 ? 1 : 0), ahead = us.map((u) => ax * u.x + ay * u.y), across = us.map((u) => ax * u.y - ay * u.x), order = us.map((_, i) => i).sort((a, b) => far(us[a]) - far(us[b]) || R[b] - R[a] || ahead[b] - ahead[a] || a - b);
+    const wide = Math.max(4, Math.sqrt(R.reduce((n, r) => n + r * r * 4, 0) * 1.8)), lines: number[][] = []; let line: number[] = [], w = 0; for (const i of order) { if (w > 0 && (w + R[i] > wide || (line.length && R[line[0]] > R[i] * 1.8))) { lines.push(line); line = []; w = 0; } line.push(i); w += R[i] * 2; } lines.push(line);
+    const deep = lines.map((l) => 2 * Math.max(...l.map((i) => R[i]))), all = deep.reduce((n, d) => n + d, 0), out: [number, number][] = [], taken: [number, number, number][] = [], late: number[] = []; let back = -all / 2;
+    const good = (i: number, x: number, y: number) => !this.shut(x, y) && this.clear(gx, gy, x, y) && taken.every(([a, b, r]) => d2(a, b, x, y) > sq((r + R[i]) * .9)), take = (i: number, x: number, y: number) => { out[i] = [x, y]; taken.push([x, y, R[i]]); };
+    lines.forEach((l, n) => { l.sort((a, b) => across[a] - across[b] || a - b); let c = -l.reduce((k, i) => k + R[i], 0); const b = back + deep[n] / 2; for (const i of l) { c += R[i]; const x = gx - ay * c - ax * b, y = gy + ax * c - ay * b; c += R[i]; if (UNITS[us[i].t].fly) out[i] = [x, y]; else if (good(i, x, y)) take(i, x, y); else late.push(i); } back += deep[n]; });
+    for (const i of late) { let done = false; for (let k = 1; k < 400 && !done; k++) { const d = .55 * Math.sqrt(k) * R[i] * 2, [cx, cy] = SPIN[k % SPIN.length], x = gx + cx * d, y = gy + cy * d; if (good(i, x, y)) { take(i, x, y); done = true; } } if (!done) out[i] = [gx, gy]; }
+    return out;
   }
+  /** The nearest spot this creature can really stand on, when somebody points at a wall or a roof. */
+  private footing(u: Unit, x: number, y: number): [number, number] { if (!this.shut(x, y) && this.paths.joined(u.x, u.y, x, y)) return [x, y]; let best = 1e9, bx = x, by = y; const cx = x | 0, cy = y | 0; for (let r = 1; r < 45 && r * r < best * 2; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i += j === -r || j === r ? 1 : 2 * r) { const a = cx + i + .5, b = cy + j + .5, q = d2(a, b, x, y); if (q < best && !this.shut(a, b) && this.paths.joined(u.x, u.y, a, b)) { best = q; bx = a; by = b; } } return [bx, by]; }
   /** Can this side still come back? It needs a Gate, or an Acolyte who can claim one, now or on the way. */
   hopeless(i: number) { return !this.holds(i) && (!this.builds.some((b) => b.o === i && b.k === 'heart') || !(this.units.some((u) => u.o === i && u.t === 'Acolyte' && !u.copy && u.hp > 0) || this.circles.some((c) => c.o === i && c.t === 'Acolyte'))); }
   /** Where a creature runs to: the nearest Gate of its side, or the Heart when there is none. */
@@ -167,6 +184,8 @@ export class Sim {
   /** Lets go of whatever is in its grip. */
   release(u: Unit) { if (!u.fin) return; const v = this.ents.get(u.finId); if (v?.e === 'u') v.held = 0; u.fin = 0; this.ev.push({ k: 'loose', id: u.id, id2: u.finId, x: u.x, y: u.y, o: u.o }); }
   give(u: Unit, o: Order) { this.release(u); u.ord = o; u.tgt = 0; u.stuck = 0; if (u.hit && o.k !== 'attack') { u.hit = 0; } }
+  /** The walk is over: from here on this spot is its own. */
+  private rest(u: Unit, x: number, y: number) { this.done(u); if (u.ord.k === 'idle') { u.ord.x = x; u.ord.y = y; } }
   private done(u: Unit) { const n = u.q.shift(); this.give(u, n ?? { k: 'idle' }); }
   trickReady(u: Unit) { const t = TRICKS[u.t]; return !!t && u.trick <= this.tick && u.stun <= this.tick && u.sleep <= this.tick && !u.away && !u.copy && u.held <= this.tick && u.ord.k !== 'flee'; }
   useTrick(u: Unit, x: number, y: number, t?: Ent) { const k = TRICKS[u.t]!; if (!this.trickReady(u)) return false; this.release(u); const ox = u.x, oy = u.y; if (!k.use(this, u, x, y, t)) return false; tricked(this, u, ox, oy, t); u.trick = this.tick + Math.round(k.cd(this, u) * T); if (u.hide > this.tick && u.t !== 'FlyingPolyp') u.hide = 0; this.ev.push({ k: 'trick', id: u.id, id2: t?.id, x: u.x, y: u.y, x2: t?.x ?? x, y2: t?.y ?? y, o: u.o, t: u.t }); return true; }
@@ -182,7 +201,7 @@ export class Sim {
     else if (t.e === 'g') this.loseGate(t, o); else { const c = buildCost(t.k, this.players[t.o].f); if (o >= 0 && !this.ally(o, t.o)) this.players[o].power += Math.round(c * .25); this.removeBuild(t); this.ev.push({ k: 'fall', x: t.x, y: t.y, o: t.o, t: t.k, id: t.id }); }
   }
   private warned = new Map<number, number>();
-  private warn(t: Build | Gate) { if (t.o < 0 || (this.warned.get(t.o) ?? -9999) > this.tick - 12 * T) return; this.warned.set(t.o, this.tick); this.ev.push({ k: 'alarm', x: t.x, y: t.y, o: t.o }); }
+  private warn(t: Build | Gate) { /* one warning at a time for each part of the map, so a second attack elsewhere is heard */ const key = t.o * 1e4 + ((t.x / 32) | 0) * 100 + ((t.y / 32) | 0); if (t.o < 0 || (this.warned.get(key) ?? -9999) > this.tick - 12 * T) return; this.warned.set(key, this.tick); this.ev.push({ k: 'alarm', x: t.x, y: t.y, o: t.o, id: t.id, t: t.e === 'g' ? 'gate' : t.k }); }
   kill(u: Unit, by: number, src: Unit | null, quiet = false) {
     if (!this.ents.has(u.id)) return; const d = UNITS[u.t]; this.ents.delete(u.id); u.hp = 0; if (u.carry.length) this.drop(u); const own = u.o >= 0 ? this.players[u.o] : null, foe = by >= 0 && !this.ally(by, u.o) ? this.players[by] : null;
     if (u.copy) { this.ev.push({ k: 'gone', id: u.id, x: u.x, y: u.y, o: u.o, t: u.t }); faded(this, u); return; }
@@ -211,12 +230,20 @@ export class Sim {
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) for (let n = this.head[j * hw + i]; n > 0; n = this.link[n - 1]) { const u = this.units[n - 1]; if (!u || u.hp <= 0 || u.away) continue; const q = r + UNITS[u.t].r; if (d2(u.x, u.y, x, y) <= q * q && f(u)) out.push(u); } return out.sort((a, b) => a.id - b.id);
   }
   private hash() { this.head.fill(0); if (this.link.length < this.units.length) this.link = new Int32Array(this.units.length * 2); this.units.forEach((u, n) => { const c = Math.max(0, Math.min(this.hh - 1, (u.y / 4) | 0)) * this.hw + Math.max(0, Math.min(this.hw - 1, (u.x / 4) | 0)); this.link[n] = this.head[c]; this.head[c] = n + 1; }); }
-  private findTarget(u: Unit, r: number): Ent | null {
+  /** Is this the kind of thing a sweep was sent for? */
+  prized(w: Prey | undefined, e: Ent): boolean { if (!w || w === 'any') return false; if (e.e !== 'u') return w === 'build'; const d = UNITS[e.t], cult = !!d.worker || !!d.meek || e.t === 'HighPriest'; return w === 'cult' ? cult : w === 'fly' ? !!d.fly : w === 'small' ? !!d.small && !cult : w === 'big' ? !d.small : false; }
+  /** What a sweep attacks next: inside its circle whoever it was sent for, then anyone; on the way there only who gets close. */
+  private prey(u: Unit, o: Order): Ent | null {
+    const x = o.x!, y = o.y!, r = RULES.sweep, close = d2(u.x, u.y, x, y) < sq(r + 12); if (u.taunt > this.tick || !close) return this.findTarget(u, 10, o.want); let best: Ent | null = null, bs = 1e9;
+    const look = (e: Ent) => { const g = this.gap(u, e), s = g + (this.prized(o.want, e) ? 0 : 100) + (e.e === 'u' ? 0 : 8) - (e.id === u.tgt ? 1.5 : 0); if (s < bs && (UNITS[u.t].fly || g < 4 || this.paths.joined(u.x, u.y, e.x, e.y) || e.e !== 'u')) { bs = s; best = e; } };
+    for (const v of this.near(x, y, r, (v) => !this.ally(v.o, u.o) && this.sees(u.o, v) && this.canHit(u, v))) look(v); for (const l of [this.circles, this.builds, this.gates] as Ent[][]) for (const e of l) if (e.o >= 0 && !this.ally(e.o, u.o) && (e.e !== 'g' || e.done > 0) && this.sees(u.o, e) && d2(e.x, e.y, x, y) < sq(r + this.radius(e))) look(e); return best ?? this.findTarget(u, 10, o.want);
+  }
+  private findTarget(u: Unit, r: number, want?: Prey): Ent | null {
     let best: Ent | null = null, bs = 1e9; const mad = u.mad > this.tick; if (u.taunt > this.tick) { const t = this.ents.get(u.tauntBy); if (t && this.canHit(u, t)) return t; }
-    for (const v of this.near(u.x, u.y, r + UNITS[u.t].r, (v) => v !== u && (mad || (!this.ally(v.o, u.o) && this.sees(u.o, v))) && this.canHit(u, v))) { const s = this.gap(u, v) + (UNITS[v.t].worker ? 3 : 0); if (s < bs) { bs = s; best = v; } } if (best || mad) return best;
+    for (const v of this.near(u.x, u.y, r + UNITS[u.t].r, (v) => v !== u && (mad || (!this.ally(v.o, u.o) && this.sees(u.o, v))) && this.canHit(u, v) && this.handy(u, v))) { const s = this.gap(u, v) + (UNITS[v.t].worker ? 3 : 0) - (want && this.prized(want, v) ? 9 : 0); if (s < bs) { bs = s; best = v; } } if ((best && want !== 'build') || mad) return best;
     for (const c of this.circles) if (!this.ally(c.o, u.o) && this.sees(u.o, c)) { const s = this.gap(u, c); if (s < r && s < bs) { bs = s; best = c; } }
-    for (const b of this.builds) if (!this.ally(b.o, u.o) && this.sees(u.o, b)) { const s = this.gap(u, b) + (b.k === 'ward' ? -3 : 2); if (s < r && s < bs) { bs = s; best = b; } }
-    for (const g of this.gates) if (g.o >= 0 && g.done > 0 && !this.ally(g.o, u.o)) { const s = this.gap(u, g) + 2; if (s < r && s < bs) { bs = s; best = g; } } return best;
+    for (const b of this.builds) if (!this.ally(b.o, u.o) && this.sees(u.o, b)) { const s = this.gap(u, b) + (b.k === 'ward' ? -3 : 2) - (want === 'build' ? 9 : 0); if (s < r && s < bs && this.handy(u, b)) { bs = s; best = b; } }
+    for (const g of this.gates) if (g.o >= 0 && g.done > 0 && !this.ally(g.o, u.o)) { const s = this.gap(u, g) + 2; if (s < r && s < bs && this.handy(u, g)) { bs = s; best = g; } } return best;
   }
 
   // ------------------------------------------------------------------ one step
@@ -234,11 +261,41 @@ export class Sim {
   convert(t: Unit, o: number) { if (this.players[o].sup + 1 > this.players[o].supMax) return; t.o = o; t.q = []; this.give(t, { k: 'idle' }); this.count(); this.ev.push({ k: 'convert', id: t.id, x: t.x, y: t.y, o }); }
   power(u: Unit) { return UNITS[u.t].dps * UNITS[u.t].period * strength(this, u) * u.size; }
   speed(u: Unit) { const d = UNITS[u.t], t = this.tick; let v = d.speed; if (u.ord.k === 'flee') v *= RULES.fleeFast; if (!d.fly) { const w = this.wet(u.x, u.y); if (w) { const deep = this.landAt(u.x, u.y) === 1; v *= u.o >= 0 && this.players[u.o].f === 'GC' && !d.worker ? (d.swim && deep ? 1.33 : RULES.waterHaste) : d.swim ? 1.33 : deep || !shoal(this, u.x, u.y) || !this.high ? .6 : .8; } } if (u.slow > t) v *= u.slowK; if (u.haste > t) v *= 1.5; if (u.t === 'Byakhee' && this.knows(u.o, 'Shriek')) v *= 1.4; return v; }
-  /** Head for a place. True once close enough. */
-  private go(u: Unit, x: number, y: number, near = .35, k = 1, gx = x, gy = y): boolean {
-    const dx = x - u.x, dy = y - u.y, d = Math.sqrt(dx * dx + dy * dy); if (d <= near) return true; if (u.root > this.tick) return false; const def = UNITS[u.t], v = this.speed(u) * k / T; let tx = x, ty = y;
-    if (!def.fly && (d > 2.5 || this.shut(x, y))) { const how = def.swim ? 'swim' : 'walk'; if (d > 14 ? d > 70 || !this.open(u, x, y) : !this.clear(u.x, u.y, x, y)) { if (d < 12) { gx = x; gy = y; } const n = (d < 26 ? this.paths.next(this.paths.field(gx | 0, gy | 0, how, 420), u.x, u.y) : null) ?? this.paths.next(this.paths.field(gx | 0, gy | 0, how), u.x, u.y); if (n) { tx = n.x; ty = n.y; } } }
-    const ex = tx - u.x, ey = ty - u.y, e = Math.sqrt(ex * ex + ey * ey) || 1, s = Math.min(v, e); u.vx = ex / e * s; u.vy = ey / e * s; u.fx = ex / e; u.fy = ey / e; return false;
+  /** Head for a place. True once close enough. gx, gy: the middle of the group's goal, so that everyone can share one map of the way. */
+  private go(u: Unit, x: number, y: number, near = .35, k = 1, gx = x, gy = y, prey = 0): boolean {
+    const dx = x - u.x, dy = y - u.y, d = Math.sqrt(dx * dx + dy * dy), t = this.tick; if (d <= near) return true; if (u.root > t) return false; const def = UNITS[u.t], v = this.speed(u) * k / T; let tx = x, ty = y;
+    if (!def.fly && (d > 1.2 || this.shut(x, y))) {
+      const key = (y | 0) * this.map.w + (x | 0); if (u.wt <= t || u.wv !== this.paths.version || (u.wk !== key && (u.wk < 0 || d < 16 || t + 4 < u.wt)) || d2(u.x, u.y, u.wx, u.wy) < .5) { u.wk = key; u.wv = this.paths.version; u.wt = t + 9 + u.id % 5; [u.wx, u.wy] = this.corner(u, x, y, gx, gy, d); } tx = u.wx; ty = u.wy;
+    }
+    let ex = tx - u.x, ey = ty - u.y; const e = Math.sqrt(ex * ex + ey * ey) || 1; ex /= e; ey /= e; if (!def.fly && k <= 1.2 && !(prey && d < 2.6 + def.r + (this.ents.has(prey) ? this.radius(this.ents.get(prey)!) : 0))) { const way = this.around(u, ex, ey, e, prey); if (!way) return false; [ex, ey] = way; }
+    const s = Math.min(v, e); u.vx = ex * s; u.vy = ey * s; const turn = .34; u.fx += (ex - u.fx) * turn; u.fy += (ey - u.fy) * turn; const f = Math.sqrt(u.fx * u.fx + u.fy * u.fy); if (f > .05) { u.fx /= f; u.fy /= f; } else { u.fx = ex; u.fy = ey; } return false;
+  }
+  /** The farthest point of the way that can be walked to in a straight line: a path pulled tight round its corners. */
+  private corner(u: Unit, x: number, y: number, gx: number, gy: number, d: number): [number, number] {
+    if (d < 60 && this.open(u, x, y)) return [x, y]; const near = Math.sqrt(d2(x, y, gx, gy)) * 1.5 + 9; if (d < near || this.shut(gx, gy)) { gx = x; gy = y; }
+    const how = UNITS[u.t].swim ? 'swim' : 'walk', { w } = this.map; let f = this.paths.field(gx | 0, gy | 0, how, d < 26 ? 420 : undefined), l = this.paths.trail(f, u.x, u.y, 30); if (!l.length && d < 26) { f = this.paths.field(gx | 0, gy | 0, how); l = this.paths.trail(f, u.x, u.y, 30); } if (!l.length) return [x, y];
+    let best = -1; for (let i = 0, miss = 0; i < l.length && miss < 4; i += i < 6 ? 1 : 2) { const c = l[i]; if (this.open(u, c % w + .5, ((c / w) | 0) + .5)) { best = c; miss = 0; } else miss++; }
+    if (best < 0) { u.tight = this.tick + 24; best = l[0]; for (let i = 1; i < Math.min(4, l.length); i++) if (this.clear(u.x, u.y, l[i] % w + .5, ((l[i] / w) | 0) + .5)) best = l[i]; } return [best % w + .5, ((best / w) | 0) + .5];
+  }
+  /** Walk round whoever stands in the way, skimming past on one side. Null: there is no way round just now, so wait a moment. */
+  private around(u: Unit, ex: number, ey: number, left: number, prey: number): [number, number] | null {
+    const t = this.tick; if (u.rest > t) return null; const r = UNITS[u.t].r, cx = (u.x / 4) | 0, cy = (u.y / 4) | 0, l: Unit[] = [];
+    for (let j = Math.max(0, cy - 1); j <= Math.min(this.hh - 1, cy + 1); j++) for (let i = Math.max(0, cx - 1); i <= Math.min(this.hw - 1, cx + 1); i++) for (let m = this.head[j * this.hw + i]; m > 0; m = this.link[m - 1]) {
+      const v = this.units[m - 1]; if (!v || v === u || v.id === prey || v.hp <= 0 || v.away || UNITS[v.t].fly) continue; const come = v.vx || v.vy ? (v.vx * ex + v.vy * ey) * T < -.8 : false; if ((v.vx || v.vy) && !come) continue; if (!come && (v.ord.k === 'idle' || v.ord.k === 'chant') && !v.tgt && !v.hit && v.root <= t && this.ally(v.o, u.o)) continue; /* friends at ease step aside */
+      const q = r + UNITS[v.t].r + 2; if (d2(v.x, v.y, u.x, u.y) < q * q) l.push(v);
+    }
+    let X = ex, Y = ey, met = false; for (let n = 0; n < 5; n++) {
+      let near = 1e9, still: Unit | null = null, off = 0; for (const v of l) { const dx = v.x - u.x, dy = v.y - u.y, along = dx * X + dy * Y, R = (r + UNITS[v.t].r) * .96, o = X * dy - Y * dx; if (along <= 0 || along > left + r || Math.abs(o) >= R || along >= near) continue; near = along; still = v; off = o; }
+      if (!still) break; met = true; if (still.vx || still.vy) { if (Math.abs(off) < 1.2) u.side = 1; else u.side = off > 0 ? -1 : 1; } else if (u.sideT <= t) u.side = off > 0 ? -1 : 1; u.sideT = t + 12;
+      const dx = still.x - u.x, dy = still.y - u.y, q = Math.sqrt(dx * dx + dy * dy) || 1, sin = Math.min(1, (r + UNITS[still.t].r) / q), cos = Math.sqrt(1 - sin * sin), a = dx / q, b = dy / q; X = a * cos - b * sin * u.side; Y = b * cos + a * sin * u.side;
+      if (X * ex + Y * ey < -.5 || this.shut(u.x + X * (r + .4), u.y + Y * (r + .4))) { u.side = -u.side; X = ex; Y = ey; if (n) break; }
+    }
+    if (!met) { if (u.bump) u.bump--; return [ex, ey]; } if (prey && ++u.bump > 90) { u.bump = 0; u.side = -u.side; u.rest = t + 14 + u.id % 9; return null; } return [X, Y];
+  }
+  /** Close enough to walk to, not only to see: nothing in between, or one corner to go round. */
+  private handy(u: Unit, v: Ent) {
+    if (UNITS[u.t].fly) return true; const dx = v.x - u.x, dy = v.y - u.y, d = Math.sqrt(dx * dx + dy * dy) || 1, k = Math.max(0, d - (v.e === 'u' ? 0 : this.radius(v) * 1.45 + .4)) / d, x = u.x + dx * k, y = u.y + dy * k; if (this.gap(u, v) <= UNITS[u.t].range || this.clear(u.x, u.y, x, y)) return true;
+    for (const w of [4, -4, 7, -7]) { const a = (u.x + x) / 2 - dy / d * w, b = (u.y + y) / 2 + dx / d * w; if (this.clear(u.x, u.y, a, b) && this.clear(a, b, x, y)) return true; } return false;
   }
   clear(ax: number, ay: number, bx: number, by: number) { const n = Math.ceil(Math.sqrt(d2(ax, ay, bx, by)) * 1.5) || 1; for (let i = 1; i <= n; i++) if (this.shut(ax + (bx - ax) * i / n, ay + (by - ay) * i / n)) return false; return true; }
   /** Nothing in the way of a body this wide, and no water to wade through. Then it walks straight there. */
@@ -262,14 +319,20 @@ export class Sim {
     if (!busy || u.mad > t) {
       let v = u.tgt ? this.ents.get(u.tgt) : undefined; if (v && (!this.canHit(u, v) || (u.mad <= t && !this.sees(u.o, v)) || (o.k !== 'attack' && u.mad <= t && this.ally(v.o, u.o)))) v = undefined; if (!v) u.tgt = 0;
       if (o.k === 'attack' && u.mad <= t) { v = this.ents.get(o.id!); if (!v || !this.canHit(u, v) || (v.o < 0 && v.e === 'g') || this.ally(v.o, u.o)) { this.done(u); return; } u.tgt = v.id; }
+      else if (o.k === 'sweep' && u.mad <= t) { if ((t + u.id) % 5 === 0 || !v) { const w = this.prey(u, o); if (!v || !w || this.prized(o.want, w) || !this.prized(o.want, v)) { u.tgt = w?.id ?? 0; v = w ?? undefined; } } }
       else if (o.k !== 'move' && !(d.worker && o.k === 'idle' && u.hurt < t - 40) && (t + u.id) % 5 === 0) { const w = this.findTarget(u, o.k === 'hold' ? d.range : Math.max(d.range + 1, 10)); if (w && (!v || v.e !== 'u' || this.gap(u, w) < this.gap(u, v) - 1.5 || u.taunt > t)) { u.tgt = w.id; v = w; } }
       if (v && o.k !== 'move') {
         const g = this.gap(u, v); if (g <= d.range) { this.face(u, v); if (u.cd <= t && this.grip(u, v)) return; if (u.cd <= t) { u.cd = t + Math.round(d.period * T); u.hit = t + Math.max(1, Math.round(d.wind * T)); u.hitId = v.id; u.hide = 0; this.ev.push({ k: 'atk', id: u.id, id2: v.id, o: u.o }); } return; }
         if (u.t === 'DeepOne' && v.e === 'u' && !UNITS[v.t].fly && g > 2.2 && g < 8 && u.leap <= t && u.root <= t && this.knows(u.o, 'gLeap') && this.clear(u.x, u.y, v.x, v.y)) { const l = dist(u, v), k = (l - this.radius(v) - .6) / l; u.leap = t + 9 * T; this.hurl(u, u.x + (v.x - u.x) * k, u.y + (v.y - u.y) * k, 15, false); if (!UNITS[v.t].god && !UNITS[v.t].giant) v.stun = Math.max(v.stun, u.hop + .7 * T); return; }
-        if (o.k !== 'hold') { if (o.k === 'idle' && o.x === undefined) { o.x = u.x; o.y = u.y; } if (o.k === 'idle' && d2(u.x, u.y, o.x!, o.y!) > 324) { u.tgt = 0; } else { this.go(u, v.x, v.y, 0); return; } } else u.tgt = 0;
-      } else if (o.k === 'idle' && o.x !== undefined && !v) { if (this.go(u, o.x, o.y!, 1.5)) o.x = undefined; return; }
+        if (o.k !== 'hold') { if (o.k === 'idle' && o.x === undefined) { o.x = u.x; o.y = u.y; } if (o.k === 'idle' && d2(u.x, u.y, o.x!, o.y!) > 324) { u.tgt = 0; } else { this.go(u, v.x, v.y, 0, 1, v.x, v.y, v.id); return; } } else u.tgt = 0;
+      } else if (o.k === 'idle' && o.x !== undefined && !v) { /* shoved off its spot, or back from a chase: it returns, unless the place is taken */ if (this.go(u, o.x, o.y!, 1.5)) o.n = 0; else if ((o.n = (o.n ?? 0) + 1) > 12 * T) o.x = undefined; return; }
     }
-    if (o.k === 'move' || o.k === 'amove') { const x = o.sx ?? o.x!, y = o.sy ?? o.y!; if (this.go(u, x, y, .4, 1, o.x!, o.y!)) return this.done(u); const near = d2(u.x, u.y, x, y); if (near < 36) { if (++u.stuck > 50) this.done(u); } else if (u.root > t) { /* held fast: it keeps its order */ } else if (o.px === undefined || ++u.stuck > 60) { const still = o.px !== undefined && d2(u.x, u.y, o.px, o.py!) < 6; u.stuck = 0; o.px = u.x; o.py = u.y; /* going nowhere in a crowd: first find its own way to its own place, then settle for this one */ if (still && near < 1600) { if (o.x === x && o.y === y) { if (near < 625) this.done(u); /* further off it is only waiting its turn at a bridge */ } else { o.x = x; o.y = y; } } } return; }
+    if (o.k === 'move' || o.k === 'amove' || o.k === 'sweep') {
+      const x = o.sx ?? o.x!, y = o.sy ?? o.y!; if (this.go(u, x, y, .4, 1, o.x!, o.y!)) return this.rest(u, x, y); if (u.root > t) return;
+      if (o.px === undefined) { o.px = u.x; o.py = u.y; o.n = 0; } if (++u.stuck < 30) return; u.stuck = 0; const near = d2(u.x, u.y, x, y), moved = d2(u.x, u.y, o.px, o.py!); o.px = u.x; o.py = u.y; if (moved > (near < 9 ? .12 : .6)) { o.n = 0; return; }
+      // going nowhere: at its place, or as near as the crowd allows, it stops. Further off it waits its turn
+      o.n = (o.n ?? 0) + 1; u.wt = 0; u.side = -u.side; if (near < 4 || (near < 144 && o.n > 1) || (near < 625 && o.n > 7)) this.rest(u, u.x, u.y); return;
+    }
     if (o.k === 'chant') { const g = this.ents.get(o.id!); if (g?.e !== 'g' || !this.ally(g.o, u.o)) return this.done(u); if (this.ring(u, g, 2.9)) g.count++; return; }
     if (o.k === 'claim') { const g = this.ents.get(o.id!); if (g?.e !== 'g') return this.done(u); if (g.o >= 0 && this.ally(g.o, u.o) && g.done >= 1) { u.ord = { k: 'chant', id: g.id }; return; } if (this.ring(u, g, 2.9)) this.claim(u, g); return; }
     if (o.k === 'build' || o.k === 'ritual') { const b = this.ents.get(o.id!); if (b?.e !== 'b' || b.o !== u.o || (o.k === 'build' ? b.done >= 1 : !b.ritual) || b.walk) return this.done(u); if (this.gap(u, b) < 1.1) { this.face(u, b); b.prog++; } else this.go(u, b.x, b.y, 0); return; }
@@ -302,12 +365,16 @@ export class Sim {
       const u = us[n]; if (u.hp <= 0 || u.away) continue; const a = UNITS[u.t], cx = Math.max(0, Math.min(this.hw - 1, (u.x / 4) | 0)), cy = Math.max(0, Math.min(this.hh - 1, (u.y / 4) | 0));
       for (let j = Math.max(0, cy - 1); j <= Math.min(this.hh - 1, cy + 1); j++) for (let i = Math.max(0, cx - 1); i <= Math.min(this.hw - 1, cx + 1); i++) for (let m = this.head[j * this.hw + i]; m > 0; m = this.link[m - 1]) {
         if (m - 1 <= n) continue; const v = us[m - 1], b = UNITS[v.t]; if (v.hp <= 0 || v.away || !!a.fly !== !!b.fly) continue; const r = a.r + b.r; let dx = v.x - u.x, dy = v.y - u.y; const q = dx * dx + dy * dy; if (q >= r * r * 2.6) continue; let d = Math.sqrt(q); if (d >= r) { /* at ease, a crowd loosens until everyone can be told apart */ if (u.o === v.o && u.ord.k === 'idle' && v.ord.k === 'idle' && !u.vx && !u.vy && !v.vx && !v.vy) { const k = Math.min(.03, (r * 1.6 - d) * .05) / d; u.x -= dx * k; u.y -= dy * k; v.x += dx * k; v.y += dy * k; } continue; } if (d < .01) { dx = (n & 1 ? 1 : -1) * .01; dy = (m & 1 ? 1 : -1) * .01; d = .0142; }
-        const ma = a.r * a.r * (u.vx || u.vy ? 1 : u.ord.k === 'chant' || u.root > this.tick ? 6 : 1.6), mb = b.r * b.r * (v.vx || v.vy ? 1 : v.ord.k === 'chant' || v.root > this.tick ? 6 : 1.6), k = (r - d) * .5 / d / (ma + mb); u.x -= dx * k * mb; u.y -= dy * k * mb; v.x += dx * k * ma; v.y += dy * k * ma;
+        const ma = a.r * a.r * this.heft(u, v), mb = b.r * b.r * this.heft(v, u), k = (r - d) * .5 / d / (ma + mb); u.x -= dx * k * mb; u.y -= dy * k * mb; v.x += dx * k * ma; v.y += dy * k * ma;
         const side = (r - d) * .12 / d; if (u.vx || u.vy) { u.x += dy * side; u.y -= dx * side; } if (v.vx || v.vy) { v.x -= dy * side; v.y += dx * side; }
       }
     }
-    for (const u of us) { if (u.hp <= 0) continue; u.x = Math.max(2.2, Math.min(w - 2.2, u.x)); u.y = Math.max(2.2, Math.min(h - 2.2, u.y)); if (UNITS[u.t].fly || !this.shut(u.x, u.y)) continue; this.unstick(u); }
+    for (const u of us) { if (u.hp <= 0) continue; u.x = Math.max(2.2, Math.min(w - 2.2, u.x)); u.y = Math.max(2.2, Math.min(h - 2.2, u.y)); if (UNITS[u.t].fly) continue; if (this.shut(u.x, u.y)) this.unstick(u); else if (u.hop <= this.tick) this.elbow(u); }
   }
+  /** How firmly it stands against somebody pushing: busy ones hold their ground, friends at ease step aside. */
+  private heft(u: Unit, by: Unit) { if (u.vx || u.vy) return 1; const kin = this.ally(u.o, by.o); if ((u.ord.k === 'chant' && !kin) || u.root > this.tick || u.fin) return 6; if (u.tgt || u.hit) return 1.6; return kin && (u.ord.k === 'idle' || u.ord.k === 'chant') ? .5 : 1.6; }
+  /** Keep a body, not only its middle, out of walls and buildings. Between two walls it ends up half way. */
+  private elbow(u: Unit) { const r = u.tight > this.tick ? .3 : Math.min(.95, UNITS[u.t].r * .9), x = u.x, y = u.y; let ax = 0, ay = 0; const X = x | 0, Y = y | 0; if (this.shut(x + r, y)) ax += X + 1 - r - x; if (this.shut(x - r, y)) ax += X + r - x; if (this.shut(x, y + r)) ay += Y + 1 - r - y; if (this.shut(x, y - r)) ay += Y + r - y; if (ax || ay) { ax = Math.max(-.12, Math.min(.12, ax)); ay = Math.max(-.12, Math.min(.12, ay)); if (!this.shut(x + ax, y + ay)) { u.x += ax; u.y += ay; } } }
   private unstick(u: { x: number; y: number }) { const cx = u.x | 0, cy = u.y | 0; for (let r = 1; r < 14; r++) { let best = 1e9, bx = 0, by = 0; for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) { if (this.shut(x + .5, y + .5)) continue; const px = Math.max(x + .05, Math.min(x + .95, u.x)), py = Math.max(y + .05, Math.min(y + .95, u.y)), q = d2(px, py, u.x, u.y); if (q < best) { best = q; bx = px; by = py; } } if (best < 1e9) { u.x = bx; u.y = by; return; } } }
   private actBuild(b: Build) {
     const p = this.players[b.o], d = BUILDS[b.k], t = this.tick; if (!this.ents.has(b.id)) return;
